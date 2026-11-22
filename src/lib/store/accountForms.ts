@@ -14,13 +14,14 @@
  * confirmation; the phone and the marketing opt-in are optional. UPD's own
  * message is shown when it refuses (UPD's site is English only).
  *
- * The Turnstile site key comes in VITE_UPD_TURNSTILE_SITE_KEY (public; set in
- * Netlify). Without it the app keeps opening UPD's My Account page for both.
+ * The Turnstile site key comes in VITE_TURNSTILE_SITE_KEY (public; set in
+ * Netlify). One name for both brands: each brand's Netlify site holds its own
+ * store's key. Without it the app keeps opening UPD's My Account page for both.
  */
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN } from './session'
 
-export const TURNSTILE_SITE_KEY: string = String(import.meta.env.VITE_UPD_TURNSTILE_SITE_KEY ?? '').trim()
+export const TURNSTILE_SITE_KEY: string = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim()
 
 /** Whether this build creates accounts and resets passwords in the app (else on UPD's website). */
 export const IN_APP_ACCOUNT_FORMS = STORE_SIGN_IN && /^[0-3]x[A-Za-z0-9_-]{10,}$/.test(TURNSTILE_SITE_KEY)

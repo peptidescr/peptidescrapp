@@ -3029,3 +3029,10 @@ including the live one (`app.peptidescostarica.net`). PCR's developer added
 GLOW…). Unlisted names become their own store compounds, which is safe. The existing alias `glp-1` → Retatrutide
 (`src/content/storeAliases.ts`) dates from the old store; confirm it still holds now that GLP3R is listed too. Old
 store compounds that dropped out of the list stay, unlisted, so saved protocols keep working.
+
+## One Turnstile variable for both brands (22 November 2026, on `staging`)
+
+`VITE_UPD_TURNSTILE_SITE_KEY` is now `VITE_TURNSTILE_SITE_KEY`. Each brand's Netlify site holds its own store's key
+(UPD's on the UPD site, PCR's on the PCR site). PCR's key does nothing until PCR's in-app sign-in exists (`STORE_SIGN_IN`
+is UPD-only today). Earlier sections that mention the old name describe how it was before. The Supabase variables are
+still `VITE_UPD_SUPABASE_*`.
