@@ -3007,3 +3007,25 @@ mention the four variables describe how it worked before this.
 **Checked:** typecheck, lint, tests (`VITE_BRAND=upd`), including each environment's rules and that the old switches
 change nothing. **Not checked:** a deploy; Netlify's docs don't say what `context.deploy.context` is under
 `netlify dev` (this project's local mock doesn't use it).
+
+## Peptides CR's product list (22 November 2026, on `staging`)
+
+PCR's old WooCommerce feed now answers 308 (the site was rebuilt), so both PCR apps showed "Store unavailable",
+including the live one (`app.peptidescostarica.net`). PCR's developer added
+`https://peptidescostarica.net/api/products/` in UPD's format, plus `sizes: [{ size: "10 mg", price, in_stock }]`
+(one product, every size on the same `/product/<slug>/` page).
+
+- `fromPcrProduct` turns each size into one product named the way PCR's own site names it ("GLPTZ 10 mg", slug
+  `glptz-10-mg`), since the app expects one product per vial size. A size marked `in_stock: false` is out of stock.
+- Prices are **US dollars**: the site shows the same prices in colones at one steady rate (₡68,839 for $155, ₡82,162
+  for $185). No colones are shown beside them, since the list gives no rate.
+- `stock_count` is for the whole product, so it's kept only for a one-size product.
+- **Browse only:** no `orderRef`, so no cart, even on staging. PCR's sign-up, sign-in and orders for the app aren't
+  open yet; its developer will send the details.
+- The old WooCommerce reader is removed. The partner API path (with a key) is unchanged and falls back to this list.
+- Checked against the live list on 22 November: 55 products → 92 sizes, all priced, 77 in stock.
+
+**For the client:** PCR's names changed (GLPTZ, GLP3R, "GLP-1 (RT) Pen", "Tirzepatide – USA Manufactured", KLOW,
+GLOW…). Unlisted names become their own store compounds, which is safe. The existing alias `glp-1` → Retatrutide
+(`src/content/storeAliases.ts`) dates from the old store; confirm it still holds now that GLP3R is listed too. Old
+store compounds that dropped out of the list stay, unlisted, so saved protocols keep working.

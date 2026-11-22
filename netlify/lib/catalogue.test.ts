@@ -7,15 +7,15 @@ import {
   fromPcrPartnerProduct,
   fetchUpdProducts,
   fromUpdProduct,
-  fromWooProduct,
+  fromPcrProduct,
   handleCatalogueRequest,
   toCatalogueBrand,
   type CatalogueResponse,
   type FetchLike,
 } from './catalogue.ts'
 
-// Trimmed from the stores' real responses (October 2026).
-const pcrFixture: unknown[] = JSON.parse(readFileSync(new URL('./fixtures/pcr-products.json', import.meta.url), 'utf8'))
+// Trimmed from the stores' real responses (UPD October 2026, PCR November 2026).
+const pcrFixture: unknown = JSON.parse(readFileSync(new URL('./fixtures/pcr-products.json', import.meta.url), 'utf8'))
 const updFixture: unknown = JSON.parse(readFileSync(new URL('./fixtures/upd-products.json', import.meta.url), 'utf8'))
 
 function json(body: unknown, headers: Record<string, string> = {}): Response {
@@ -31,34 +31,48 @@ describe('decodeStoreText', () => {
   })
 })
 
-describe('fromWooProduct', () => {
-  it('flattens a real Peptides CR product', () => {
-    const ghk = pcrFixture.find((p) => (p as { name: string }).name === 'GHK-CU 50mg')
-    expect(fromWooProduct(ghk)).toEqual({
-      name: 'GHK-CU 50mg',
-      slug: 'ghk-cu-50mg',
-      sku: 'GHK-CU-50MG',
-      category: 'Collagen Peptides',
+const pcrList = (pcrFixture as { data: { products: Record<string, unknown>[] } }).data.products
+const pcrRaw = (slug: string) => pcrList.find((p) => p.slug === slug)
+
+describe('fromPcrProduct', () => {
+  it("turns each vial size into one product, named like PCR's own site, priced in USD, browse only", () => {
+    const sizes = fromPcrProduct(pcrRaw('glptz'))
+    expect(sizes.map((p) => p.name)).toEqual(['GLPTZ 10 mg', 'GLPTZ 15 mg', 'GLPTZ 20 mg', 'GLPTZ 30 mg', 'GLPTZ 40 mg', 'GLPTZ 60 mg', 'GLPTZ 120 mg'])
+    expect(sizes[0]).toEqual({
+      name: 'GLPTZ 10 mg',
+      slug: 'glptz-10-mg',
       inStock: true,
-      url: 'https://peptidescostarica.net/product/ghk-cu-50mg/',
-      id: '146',
+      url: 'https://peptidescostarica.net/product/glptz/',
+      category: 'Metabolic & GLP-1 Compounds',
+      id: '32462e2e-b79a-44f9-8abc-949b9e65eed6',
+      imageUrl: (pcrRaw('glptz') as { image: string }).image,
+      thumbnailUrl: (pcrRaw('glptz') as { image: string }).image,
+      price: { currency: 'USD', amount: 155 },
     })
+    // A size the store marks out of stock; the product's stock count isn't split between sizes.
+    expect(sizes[4]).toMatchObject({ name: 'GLPTZ 40 mg', inStock: false, price: { currency: 'USD', amount: 245 } })
+    expect(sizes.some((p) => p.stock !== undefined || p.orderRef !== undefined)).toBe(false)
   })
 
-  it('keeps a product the store files under no category', () => {
-    const lipo = pcrFixture.find((p) => (p as { name: string }).name === 'Lipotropic Blend 10ml')
-    expect(fromWooProduct(lipo)).toMatchObject({ name: 'Lipotropic Blend 10ml', slug: 'fat-blaster-10ml' })
-    expect(fromWooProduct(lipo)?.category).toBeUndefined()
+  it('keeps the stock count, descriptions and COA for a product with one size', () => {
+    const [bpc] = fromPcrProduct(pcrRaw('bpc-157'))
+    expect(bpc).toMatchObject({ name: 'BPC-157 10 mg', slug: 'bpc-157-10-mg', stock: 11, price: { currency: 'USD', amount: 90 } })
+    expect(bpc?.coaUrl).toMatch(/^https:/)
+    expect(fromPcrProduct(pcrRaw('bac-water')).map((p) => p.name)).toEqual(['BAC Water 3 ml', 'BAC Water 10 ml'])
   })
 
-  it('rejects anything without a name and slug, and drops non-https links', () => {
-    expect(fromWooProduct(null)).toBeNull()
-    expect(fromWooProduct({ name: 'X' })).toBeNull()
-    expect(fromWooProduct({ name: 'X', slug: 'x', permalink: 'javascript:alert(1)' })).toEqual({
-      name: 'X',
-      slug: 'x',
-      inStock: false,
-    })
+  it("reads a product without sizes like UPD's, and skips hidden, inactive or unsafe ones", () => {
+    const base = { name: 'A', slug: 'a', in_stock: true, price: 50, sale_price: 40 }
+    expect(fromPcrProduct(base)).toEqual([
+      { name: 'A', slug: 'a', inStock: true, url: 'https://peptidescostarica.net/product/a/', price: { currency: 'USD', amount: 40 }, regularPrice: { currency: 'USD', amount: 50 } },
+    ])
+    expect(fromPcrProduct({ ...base, is_hidden: true })).toEqual([])
+    expect(fromPcrProduct({ ...base, is_active: false })).toEqual([])
+    expect(fromPcrProduct({ ...base, slug: '../admin' })).toEqual([])
+    expect(fromPcrProduct(null)).toEqual([])
+    expect(fromPcrProduct({ ...base, sizes: [{ size: '', price: 1 }, { size: '5 mg', price: 1e12 }] })).toEqual([
+      { name: 'A 5 mg', slug: 'a-5-mg', inStock: true, url: 'https://peptidescostarica.net/product/a/' },
+    ])
   })
 })
 
@@ -87,40 +101,6 @@ describe('fromUpdProduct', () => {
 })
 
 describe('shop fields', () => {
-  const woo = {
-    id: 35150,
-    name: 'Semax + Selank 20mg',
-    slug: 'semax-selank-20mg',
-    is_in_stock: true,
-    low_stock_remaining: 3,
-    prices: { price: '63000', regular_price: '70176', currency_code: 'CRC', currency_minor_unit: 0 },
-    images: [{ src: 'https://peptidescostarica.net/a.webp', thumbnail: 'https://peptidescostarica.net/a-300x300.webp' }],
-    short_description: '<p>A dual-peptide &amp; research blend.</p>',
-  }
-
-  it('reads a WooCommerce price in its own currency, with the list price only when it is a markdown', () => {
-    const product = fromWooProduct(woo)
-    expect(product?.price).toEqual({ currency: 'CRC', amount: 63000 })
-    expect(product?.regularPrice).toEqual({ currency: 'CRC', amount: 70176 })
-    const notOnSale = fromWooProduct({ ...woo, prices: { ...woo.prices, price: '70176' } })
-    expect(notOnSale?.regularPrice).toBeUndefined()
-  })
-
-  it('scales minor units, and ignores a currency it does not know', () => {
-    const usd = fromWooProduct({ ...woo, prices: { price: '4500', regular_price: '4500', currency_code: 'USD', currency_minor_unit: 2 } })
-    expect(usd?.price).toEqual({ currency: 'USD', amount: 45 })
-    const eur = fromWooProduct({ ...woo, prices: { price: '4500', currency_code: 'EUR', currency_minor_unit: 2 } })
-    expect(eur?.price).toBeUndefined()
-  })
-
-  it('keeps the image, a plain-text description and the stock count', () => {
-    const product = fromWooProduct(woo)
-    expect(product?.imageUrl).toBe('https://peptidescostarica.net/a.webp')
-    expect(product?.thumbnailUrl).toBe('https://peptidescostarica.net/a-300x300.webp')
-    expect(product?.description).toBe('A dual-peptide & research blend.')
-    expect(product?.stock).toBe(3)
-  })
-
   const upd = {
     id: '5ef7f684-40c9-424e-a15c-d42cd6288623',
     slug: '5-amino-1-mq',
@@ -162,17 +142,11 @@ describe('shop fields', () => {
 })
 
 describe('fetchers', () => {
-  it('pages through WooCommerce until X-WP-TotalPages', async () => {
+  it('reads the PCR endpoint, one product per size', async () => {
     const urls: string[] = []
-    const fetchFn: FetchLike = async (url) => {
-      urls.push(url)
-      const page = Number(new URL(url).searchParams.get('page'))
-      return json(page === 1 ? pcrFixture.slice(0, 5) : pcrFixture.slice(5), { 'X-WP-TotalPages': '2' })
-    }
-    const products = await fetchPcrProducts(fetchFn)
-    expect(urls).toHaveLength(2)
-    expect(urls[0]).toBe('https://peptidescostarica.net/wp-json/wc/store/v1/products?per_page=100&page=1')
-    expect(products).toHaveLength(pcrFixture.length)
+    const products = await fetchPcrProducts(async (url) => (urls.push(url), json(pcrFixture)))
+    expect(urls).toEqual(['https://peptidescostarica.net/api/products/'])
+    expect(products).toHaveLength(7 + 1 + 1 + 2)
   })
 
   it('reads the UPD endpoint', async () => {
@@ -184,6 +158,7 @@ describe('fetchers', () => {
   it('throws on an unexpected shape or a failed request', async () => {
     await expect(fetchUpdProducts(async () => json({ products: [] }))).rejects.toThrow()
     await expect(fetchPcrProducts(async () => new Response('nope', { status: 500 }))).rejects.toThrow()
+    await expect(fetchPcrProducts(async () => json([]))).rejects.toThrow()
   })
 })
 
@@ -203,7 +178,7 @@ describe('handleCatalogueRequest', () => {
     const failed = await handleCatalogueRequest('pcr', async () => new Response('down', { status: 503 }), now)
     expect(failed.status).toBe(502)
     expect(failed.headers.get('Cache-Control')).toBe('no-store')
-    const empty = await handleCatalogueRequest('pcr', async () => json([]), now)
+    const empty = await handleCatalogueRequest('pcr', async () => json({ data: { products: [] } }), now)
     expect(empty.status).toBe(502)
   })
 
@@ -266,9 +241,9 @@ describe('Peptides CR partner products', () => {
     expect(await fetchPcrPartnerProducts(async () => json(twins), 'k')).toHaveLength(2)
   })
 
-  it('falls back to the public feed, browse only, when the partner API fails', async () => {
+  it('falls back to the public list, browse only, when the partner API fails', async () => {
     const fetchFn: FetchLike = async (url) =>
-      url.startsWith('https://catalog.') ? new Response('Not found', { status: 404 }) : json(pcrFixture, { 'X-WP-TotalPages': '1' })
+      url.startsWith('https://catalog.') ? new Response('Not found', { status: 404 }) : json(pcrFixture)
     const res = await handleCatalogueRequest('pcr', fetchFn, new Date(), { pcrPartnerKey: 'k', checkout: true })
     const body = (await res.json()) as CatalogueResponse
     expect(body.products.length).toBeGreaterThan(0)
