@@ -827,7 +827,6 @@
     "footnote": "Tiers follow what you spent over the last {{months}} months.",
     "signedOutTitle": "Your rewards will show here",
     "signedOutBody": "Points, credit and referrals come with your store account, which isn’t available in the app yet.",
-    "signedOutTestBody": "Points, credit and referrals come with your store account. On this test site you can try them with a test account.",
     "worthLocked_one": "Worth <b>{{amount}}</b>. {{count}} more point and you can spend them (from {{minimum}}).",
     "worthLocked_other": "Worth <b>{{amount}}</b>. {{count}} more points and you can spend them (from {{minimum}}).",
     "toTier": "<b>{{amount}}</b> more in {{months}} months to reach <b>{{tier}}</b>",
@@ -924,20 +923,11 @@
     "firstShipped": "{{date}} · first order delivered",
     "waiting": "{{date}} · waiting for first order",
     "pending": "Pending",
-    "test": {
-      "title": "Test tools (staging only)",
-      "body": "Pretend a friend’s first order was paid and delivered, to try the credit, bonuses and Lab.",
-      "add_one": "+{{count}} friend",
-      "add_other": "+{{count}} friends"
-    },
     "ladderBodyAny": "You get {{credit}} credit for each lab you refer, once their first order is delivered, plus these bonuses."
   },
   "account": {
     "title": "{{store}} account",
-    "testAccount": "Test account (staging only)",
     "signOut": "Sign out",
-    "testBody": "A test account with sample points, credit and referrals, for trying the store features before the store’s own sign-in exists. Staging only.",
-    "testSignIn": "Sign in with the test account",
     "comingSoon": "Signing in with your {{store}} account is coming soon.",
     "signedIn": "Signed in",
     "signInBody": "Sign in with the email and password you use on the {{store}} website."
@@ -984,7 +974,10 @@
     "viewOnStore": "View on {{store}}",
     "askWhatsapp": "Ask on WhatsApp",
     "whatsappText": "Hi! I’m interested in {{product}}.",
-    "priceNote": "Prices and stock come from the store and are confirmed when you order."
+    "priceNote": "Prices and stock come from the store and are confirmed when you order.",
+    "sections": "Shop sections",
+    "viewProducts": "Products",
+    "viewOrders": "Orders"
   },
   "checkout": {
     "cartTitle": "Your cart",
@@ -1088,7 +1081,6 @@
     "addToCart": "Add to cart",
     "balanceApplied": "Points and credit",
     "consentLegend": "Contact preferences",
-    "consentWhatsapp": "Send me news and offers from {{store}} by WhatsApp",
     "consentSms": "Text me updates and offers from {{store}}",
     "consentCall": "{{store}} may call me about my order and offers",
     "confirmingPayment": "Payment sent. Confirming it…",
@@ -1096,8 +1088,6 @@
     "securePayment": "Secure payment",
     "securePaymentNote": "Your card is typed on the payment provider’s page, never in the app.",
     "openPaymentInBrowser": "Trouble paying here? Open the payment page in your browser",
-    "pointsEarned_one": "You earned {{count}} point with this order.",
-    "pointsEarned_other": "You earned {{count}} points with this order.",
     "promo": "Promo code",
     "promoPlaceholder": "Optional",
     "promoHint": "{{store}} checks it when you place the order.",
@@ -1182,5 +1172,24 @@
     "recoverFailed": "The reset email couldn’t be sent. Try again in a moment.",
     "backToSignIn": "Back to sign in",
     "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website."
+  },
+  "orders": {
+    "loading": "Loading your orders…",
+    "emptyTitle": "No orders yet",
+    "emptyBody": "Orders you place in the app will show here.",
+    "emptyStoreBody": "Your orders will show here.",
+    "localNote": "Orders placed in this app on this phone.",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "status": {
+      "pending": "Pending",
+      "paid": "Paid",
+      "processing": "Processing",
+      "shipped": "Shipped",
+      "delivered": "Delivered",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
+    }
   }
 }

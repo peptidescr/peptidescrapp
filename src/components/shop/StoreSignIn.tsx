@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
 import { TurnstileWidget } from './Turnstile'
-import { signInTestAccount, signOutStore, TEST_SIGN_IN } from '../../lib/store/account'
 import {
   IN_APP_ACCOUNT_FORMS,
   MIN_PASSWORD,
@@ -86,8 +85,6 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
     const result = await signInStore(email, password)
     setSending(false)
     if (result === 'ok') {
-      // One account at a time: the staging test account steps aside.
-      signOutStore()
       toast.success(t('signIn.done'))
       onDone()
       return
@@ -358,23 +355,15 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
   )
 }
 
-/**
- * The buttons that sign in: the store account (when this build has it) and, on
- * staging, the test account. Renders nothing when neither exists.
- */
+/** The button that signs in with the store account; renders nothing on a build without sign-in. */
 export function SignInButtons({ className = 'flex flex-col items-center gap-2' }: { className?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  if (!STORE_SIGN_IN && !TEST_SIGN_IN) return null
+  if (!STORE_SIGN_IN) return null
   return (
     <div className={className}>
-      {STORE_SIGN_IN && <Button onClick={() => setOpen(true)}>{t('signIn.open')}</Button>}
-      {TEST_SIGN_IN && (
-        <Button variant={STORE_SIGN_IN ? 'secondary' : 'primary'} onClick={signInTestAccount}>
-          {t('account.testSignIn')}
-        </Button>
-      )}
-      {STORE_SIGN_IN && <SignInSheet open={open} onOpenChange={setOpen} />}
+      <Button onClick={() => setOpen(true)}>{t('signIn.open')}</Button>
+      <SignInSheet open={open} onOpenChange={setOpen} />
     </div>
   )
 }
@@ -434,7 +423,7 @@ export function StoreSignedOut() {
   return (
     <EmptyState
       title={t('rewards.signedOutTitle')}
-      body={t(STORE_SIGN_IN ? 'rewards.signedOutStoreBody' : TEST_SIGN_IN ? 'rewards.signedOutTestBody' : 'rewards.signedOutBody', { store: BRAND.store.name })}
+      body={t(STORE_SIGN_IN ? 'rewards.signedOutStoreBody' : 'rewards.signedOutBody', { store: BRAND.store.name })}
       action={<SignInButtons />}
     />
   )

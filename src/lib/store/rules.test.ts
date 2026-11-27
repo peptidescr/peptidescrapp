@@ -8,13 +8,13 @@ import {
   pointsToCover,
   pointsValue,
   referralCreditEarned,
-  TEST_RULES,
   tierAbove,
   tierForSpend,
   tierMilestone,
   tierRule,
   type StoreRules,
 } from './rules'
+import { TEST_RULES } from './testFixtures'
 
 const rules = TEST_RULES
 const referral = TEST_RULES.referral!

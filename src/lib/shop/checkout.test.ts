@@ -8,13 +8,17 @@ import {
   emptyCheckoutForm,
   firstInvalidField,
   forgetSavedCustomer,
+  loadOrderHistory,
   loadPlacedOrder,
   loadSavedCustomer,
+  markOrderPaid,
+  MAX_KEPT_ORDERS,
   placeOrder,
   readOrderResponse,
   saveCustomer,
   savePlacedOrder,
   type CheckoutForm,
+  type PlacedOrder,
 } from './checkout'
 
 const products: ShopProduct[] = [
@@ -154,18 +158,34 @@ describe('the in-app payment and the balance', () => {
     expect(readOrderResponse(200, { ok: true, orderNumber: 'USP-1', embedUrl: 'https://dashboard.chargx.io/payment-form/1' })).toMatchObject({ embedUrl: 'https://dashboard.chargx.io/payment-form/1' })
   })
 
-  it('sends the balance applied and the consent ticked, and nothing for either when unused', async () => {
-    const sent: unknown[] = []
+  it('sends the consent ticked, redeem only with a sign-in, and the ID number cleaned', async () => {
+    const sent: Record<string, unknown>[] = []
     const fetchFn = (async (_url: string, init?: RequestInit) => {
-      sent.push(JSON.parse(String(init?.body)))
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
       return Response.json({ ok: true, orderNumber: 'USP-1' })
     }) as unknown as typeof fetch
     const form: CheckoutForm = { ...emptyCheckoutForm('upd'), name: 'Jane', phone: '4055550134', email: 'j@example.com', line1: '1 Main', city: 'Austin', region: 'TX', postalCode: '78701', researchUseAck: true, smsConsent: true }
-    await placeOrder([{ ref: 'bpc', qty: 1 }], form, 'en', fetchFn, { discountUsd: 12.345 })
-    await placeOrder([{ ref: 'bpc', qty: 1 }], { ...form, smsConsent: false }, 'en', fetchFn)
-    expect(sent[0]).toMatchObject({ discountUsd: 12.35, consent: { marketing: false, sms: true, call: false } })
-    expect(sent[1]).not.toHaveProperty('discountUsd')
-    expect(sent[1]).toMatchObject({ consent: { marketing: false, sms: false, call: false } })
+    await placeOrder([{ ref: 'bpc', qty: 1 }], form, 'en', fetchFn, { redeem: { creditUsd: 5 }, accessToken: 'aaa.bbb.ccc' })
+    await placeOrder([{ ref: 'bpc', qty: 1 }], { ...form, smsConsent: false, idNumber: '1-2345 6789' }, 'en', fetchFn, { redeem: { creditUsd: 5 } })
+    expect(sent[0]).toMatchObject({ redeem: { creditUsd: 5 }, consent: { marketing: false, sms: true, call: false } })
+    expect(sent[0]).not.toHaveProperty('idNumber')
+    expect(sent[1]).not.toHaveProperty('redeem')
+    expect(sent[1]).toMatchObject({ idNumber: '123456789', consent: { marketing: false, sms: false, call: false } })
+  })
+
+  it('keeps every order placed on this phone, newest first, and marks one paid in the list', () => {
+    const data = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) })
+    const order = (n: number): PlacedOrder => ({ orderNumber: `USP-${n}`, placedAt: `2026-11-${String(n).padStart(2, '0')}T12:00:00Z`, paymentMethod: 'card', paymentUrl: 'https://pay.chargx.io/c/1' })
+    savePlacedOrder(order(1))
+    savePlacedOrder(order(2))
+    expect(loadOrderHistory().map((o) => o.orderNumber)).toEqual(['USP-2', 'USP-1'])
+    markOrderPaid('USP-1')
+    expect(loadOrderHistory().find((o) => o.orderNumber === 'USP-1')?.paid).toBe(true)
+    // The last order stays the newer one.
+    expect(loadPlacedOrder()?.orderNumber).toBe('USP-2')
+    for (let n = 3; n <= MAX_KEPT_ORDERS + 5; n++) savePlacedOrder({ ...order(n), placedAt: new Date(Date.UTC(2026, 10, 1) + n * 3600_000).toISOString() })
+    expect(loadOrderHistory()).toHaveLength(MAX_KEPT_ORDERS)
   })
 
   it('never remembers the consent boxes with the customer\'s details', () => {

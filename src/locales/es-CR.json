@@ -827,7 +827,6 @@
     "footnote": "Los niveles siguen lo que gastaste en los últimos {{months}} meses.",
     "signedOutTitle": "Acá vas a ver tus premios",
     "signedOutBody": "Los puntos, el crédito y los referidos vienen con tu cuenta de la tienda, que todavía no está disponible en la app.",
-    "signedOutTestBody": "Los puntos, el crédito y los referidos vienen con tu cuenta de la tienda. En este sitio de prueba podés probarlos con una cuenta de prueba.",
     "worthLocked_one": "Valen <b>{{amount}}</b>. Te falta {{count}} punto para poder usarlos (desde {{minimum}}).",
     "worthLocked_other": "Valen <b>{{amount}}</b>. Te faltan {{count}} puntos para poder usarlos (desde {{minimum}}).",
     "toTier": "<b>{{amount}}</b> más en {{months}} meses para llegar a <b>{{tier}}</b>",
@@ -924,20 +923,11 @@
     "firstShipped": "{{date}} · primer pedido entregado",
     "waiting": "{{date}} · esperando el primer pedido",
     "pending": "Pendiente",
-    "test": {
-      "title": "Herramientas de prueba (solo staging)",
-      "body": "Simulá que el primer pedido de un amigo se pagó y se entregó, para probar el crédito, los bonos y Lab.",
-      "add_one": "+{{count}} amigo",
-      "add_other": "+{{count}} amigos"
-    },
     "ladderBodyAny": "Recibís {{credit}} de crédito por cada laboratorio que referís, cuando su primer pedido se entregue, más estos bonos."
   },
   "account": {
     "title": "Cuenta de {{store}}",
-    "testAccount": "Cuenta de prueba (solo en el sitio de prueba)",
     "signOut": "Cerrar sesión",
-    "testBody": "Una cuenta de prueba con puntos, crédito y referidos de ejemplo, para probar las funciones de la tienda antes de que exista el inicio de sesión de la tienda. Solo en el sitio de prueba.",
-    "testSignIn": "Entrar con la cuenta de prueba",
     "comingSoon": "Pronto vas a poder entrar con tu cuenta de {{store}}.",
     "signedIn": "Sesión iniciada",
     "signInBody": "Entrá con el correo y la contraseña que usás en el sitio web de {{store}}."
@@ -984,7 +974,10 @@
     "viewOnStore": "Ver en {{store}}",
     "askWhatsapp": "Consultar por WhatsApp",
     "whatsappText": "¡Hola! Me interesa {{product}}.",
-    "priceNote": "Los precios y la disponibilidad vienen de la tienda y se confirman al hacer el pedido."
+    "priceNote": "Los precios y la disponibilidad vienen de la tienda y se confirman al hacer el pedido.",
+    "sections": "Secciones de la tienda",
+    "viewProducts": "Productos",
+    "viewOrders": "Pedidos"
   },
   "checkout": {
     "cartTitle": "Tu carrito",
@@ -1088,7 +1081,6 @@
     "addToCart": "Agregar al carrito",
     "balanceApplied": "Puntos y crédito",
     "consentLegend": "Preferencias de contacto",
-    "consentWhatsapp": "Mandame novedades y ofertas de {{store}} por WhatsApp",
     "consentSms": "Mandame mensajes de texto con novedades y ofertas de {{store}}",
     "consentCall": "{{store}} puede llamarme sobre mi pedido y ofertas",
     "confirmingPayment": "Pago enviado. Confirmándolo…",
@@ -1096,8 +1088,6 @@
     "securePayment": "Pago seguro",
     "securePaymentNote": "La tarjeta se escribe en la página del proveedor de pagos, nunca en la app.",
     "openPaymentInBrowser": "¿Problemas para pagar acá? Abrí la página de pago en tu navegador",
-    "pointsEarned_one": "Ganaste {{count}} punto con este pedido.",
-    "pointsEarned_other": "Ganaste {{count}} puntos con este pedido.",
     "promo": "Código promocional",
     "promoPlaceholder": "Opcional",
     "promoHint": "{{store}} lo revisa cuando hacés el pedido.",
@@ -1182,5 +1172,24 @@
     "recoverFailed": "No se pudo mandar el correo. Probá de nuevo en un rato.",
     "backToSignIn": "Volver a entrar",
     "checkFailed": "La verificación de seguridad no cargó acá. Revisá tu conexión, o usá el sitio web de la tienda."
+  },
+  "orders": {
+    "loading": "Cargando tus pedidos…",
+    "emptyTitle": "Todavía no hay pedidos",
+    "emptyBody": "Los pedidos que hagás en la app van a aparecer acá.",
+    "emptyStoreBody": "Tus pedidos van a aparecer acá.",
+    "localNote": "Pedidos hechos en esta app en este teléfono.",
+    "items_one": "{{count}} producto",
+    "items_other": "{{count}} productos",
+    "status": {
+      "pending": "Pendiente",
+      "paid": "Pagado",
+      "processing": "En proceso",
+      "shipped": "Enviado",
+      "delivered": "Entregado",
+      "completed": "Completado",
+      "cancelled": "Cancelado",
+      "refunded": "Reembolsado"
+    }
   }
 }

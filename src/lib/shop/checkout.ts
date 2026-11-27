@@ -224,9 +224,7 @@ export interface Redeem {
 }
 
 export interface OrderExtras {
-  /** The staging test account's points and credit applied, in dollars (UPD doesn't know that balance). */
-  discountUsd?: number
-  /** A signed-in UPD customer's spending. */
+  /** The signed-in customer's spending. */
   redeem?: Redeem
   /** The referral code that brought the customer (UPD's `ref`, PCR's `referralCode`). */
   ref?: string
@@ -241,7 +239,7 @@ export async function placeOrder(
   form: CheckoutForm,
   locale: Locale,
   fetchFn: typeof fetch = fetch,
-  { discountUsd = 0, promoCode, accessToken, redeem, ref }: OrderExtras = {},
+  { promoCode, accessToken, redeem, ref }: OrderExtras = {},
 ): Promise<OrderResult> {
   const body = {
     items: cart.map(({ ref, qty }) => ({ ref, qty })),
@@ -262,7 +260,6 @@ export async function placeOrder(
     language: locale === 'es-CR' ? 'es' : 'en',
     researchUseAck: form.researchUseAck,
     consent: { marketing: form.marketingConsent, sms: form.smsConsent, call: form.callConsent },
-    ...(discountUsd > 0 ? { discountUsd: Math.round(discountUsd * 100) / 100 } : {}),
     ...(promoCode ? { promoCode } : {}),
     ...(redeem && accessToken && (redeem.points || redeem.creditUsd || redeem.rewards?.length) ? { redeem } : {}),
     ...(ref ? { ref } : {}),
@@ -317,26 +314,67 @@ function readMethod(value: unknown): PaymentMethod {
 }
 
 const ORDER_KEY = 'shop-last-order-v1'
+/** Every order placed in the app on this phone, newest first (the Shop's Orders view). */
+const ORDERS_KEY = 'shop-orders-v1'
+export const MAX_KEPT_ORDERS = 30
+
+function readPlacedOrder(raw: unknown): PlacedOrder | null {
+  if (!isRecord(raw) || typeof raw.orderNumber !== 'string' || typeof raw.placedAt !== 'string') return null
+  const lines = readLines(raw.lines)
+  return {
+    orderNumber: raw.orderNumber,
+    placedAt: raw.placedAt,
+    paymentMethod: readMethod(raw.paymentMethod),
+    paymentUrl: httpsUrl(raw.paymentUrl),
+    ...(embeddableUrl(raw.embedUrl) ? { embedUrl: embeddableUrl(raw.embedUrl) } : {}),
+    totals: readTotals(raw.totals),
+    paid: raw.paid === true,
+    ...(raw.untracked === true ? { untracked: true } : {}),
+    ...(lines.length > 0 ? { lines } : {}),
+  }
+}
 
 export function loadPlacedOrder(): PlacedOrder | null {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')
-    if (!isRecord(raw) || typeof raw.orderNumber !== 'string' || typeof raw.placedAt !== 'string') return null
-    const lines = readLines(raw.lines)
-    return {
-      orderNumber: raw.orderNumber,
-      placedAt: raw.placedAt,
-      paymentMethod: readMethod(raw.paymentMethod),
-      paymentUrl: httpsUrl(raw.paymentUrl),
-      ...(embeddableUrl(raw.embedUrl) ? { embedUrl: embeddableUrl(raw.embedUrl) } : {}),
-      totals: readTotals(raw.totals),
-      paid: raw.paid === true,
-      ...(raw.untracked === true ? { untracked: true } : {}),
-      ...(lines.length > 0 ? { lines } : {}),
-    }
+    return readPlacedOrder(JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null'))
   } catch {
     return null
   }
+}
+
+/**
+ * The orders placed in the app on this phone, newest first, up to MAX_KEPT_ORDERS. The last order from before the
+ * list existed is included, so nobody's latest order goes missing.
+ */
+export function loadOrderHistory(): PlacedOrder[] {
+  let list: PlacedOrder[] = []
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(ORDERS_KEY) ?? '[]')
+    if (Array.isArray(raw)) list = raw.map(readPlacedOrder).filter((o): o is PlacedOrder => o !== null)
+  } catch {
+    // Unreadable: start from the last order alone.
+  }
+  const last = loadPlacedOrder()
+  if (last && !list.some((o) => o.orderNumber === last.orderNumber)) list.push(last)
+  return list.sort((a, b) => Date.parse(b.placedAt) - Date.parse(a.placedAt)).slice(0, MAX_KEPT_ORDERS)
+}
+
+/** Puts an order in the list (replacing an older copy of it), newest first. */
+function keepInHistory(order: PlacedOrder): void {
+  const list = [order, ...loadOrderHistory().filter((o) => o.orderNumber !== order.orderNumber)]
+  try {
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(list.slice(0, MAX_KEPT_ORDERS)))
+  } catch {
+    // Storage unavailable: the list lasts this visit only.
+  }
+}
+
+/** Records that an order was paid: on the last order (if it's that one) and in the list. */
+export function markOrderPaid(orderNumber: string): void {
+  const last = loadPlacedOrder()
+  if (last?.orderNumber === orderNumber) savePlacedOrder({ ...last, paid: true })
+  const kept = loadOrderHistory().find((o) => o.orderNumber === orderNumber)
+  if (kept && !kept.paid) keepInHistory({ ...kept, paid: true })
 }
 
 // ---------------------------------------------------------------------------
@@ -413,6 +451,7 @@ export function arriveByDate(now: Date, shippingDays: number): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + shippingDays)
 }
 
+/** Keeps the last order (and adds it to the order list); null forgets the last order only. */
 export function savePlacedOrder(order: PlacedOrder | null): void {
   try {
     if (order) localStorage.setItem(ORDER_KEY, JSON.stringify(order))
@@ -420,6 +459,7 @@ export function savePlacedOrder(order: PlacedOrder | null): void {
   } catch {
     // Storage unavailable: the order's status lasts this visit only.
   }
+  if (order) keepInHistory(order)
 }
 
 /** Whether the payment webhook has heard this order is paid; null when the server can't be asked. */

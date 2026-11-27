@@ -55,6 +55,8 @@ export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
       return Response.json(SAMPLE_REWARDS)
     }
     if (url === 'https://catalog.peptidescostarica.net/api/orders/create') return pcrOrder(init?.body ?? '{}')
+    // Neither store has an orders list yet (November 2026): as they answer today.
+    if (url.endsWith('/api/customer/orders')) return new Response('Not found', { status: 404 })
     // ChargX's payment request: a pretend form on the same local server, which returns to the app's return page.
     if (url.startsWith('https://api.chargx.io/')) {
       const request = JSON.parse(init?.body ?? '{}') as { success_url?: string; cancel_url?: string }
@@ -73,8 +75,7 @@ export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
       return Response.json({ error: 'bad_request', message: 'Order rejected.', fields: { items: 'One of the products is no longer available.' } }, { status: 400 })
     }
     placedAt.set(orderNumber, Date.now())
-    // The shape UPD's own website reads; no payment link (the app starts the ChargX payment itself). The
-    // discount is applied the way the stores are assumed to (DISCOUNT_FIELD), so the totals match the app's.
+    // The shape UPD's own website reads; no payment link (the app starts the ChargX payment itself).
     // A promo code: "BAD" is refused with the store's message (as UPD's website shows it); any other takes 10% off.
     if (body.promoCode === 'BAD') {
       return Response.json({ error: 'bad_request', message: 'Order rejected.', fields: { promoCode: 'That promo code is not valid.' } }, { status: 400 })
@@ -96,8 +97,7 @@ export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
     const pointsValue = Math.min(left, Math.round(points * 0.03 * 100) / 100)
     left = Math.round((left - pointsValue) * 100) / 100
     const rewards = redeem ? { tierDiscount: 0, freeDeliveryBy: null, rewards: rewardIds, rewardPoints, points, pointsValue, creditUsd } : null
-    const balance = typeof body.discountUsd === 'number' ? Math.min(body.discountUsd, left) : 0
-    const discount = Math.round((90 - left + balance) * 100) / 100
+    const discount = Math.round((90 - left) * 100) / 100
     const grandTotal = Math.round((90 - discount) * 100) / 100
     return Response.json(
       {

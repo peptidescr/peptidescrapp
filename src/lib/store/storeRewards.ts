@@ -223,7 +223,6 @@ export function readRewards(body: unknown, customer?: StoreCustomer | null): Sto
   const code = str(referral, 'code')
   const link = str(referral, 'link')
   return {
-    source: 'store',
     enabled: data.enabled !== false,
     ...(customer?.name ? { displayName: customer.name } : {}),
     points: Math.max(0, Math.floor(points)),

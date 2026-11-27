@@ -12,6 +12,7 @@ import { handleOrderRequest } from './netlify/lib/checkout.ts'
 import { MOCK_CHECKOUT_ENV, mockPaymentFormHtml, mockStore } from './netlify/lib/mockStore.ts'
 import { handleStatusRequest } from './netlify/lib/payments.ts'
 import { handleRewardsRequest } from './netlify/lib/rewards.ts'
+import { handleOrderHistoryRequest } from './netlify/lib/orderHistory.ts'
 import { escapeHtml, ogLocale, robotsTxt, SHARE_IMAGE, sitemapXml, structuredData } from './src/brand/seo.ts'
 
 /**
@@ -131,6 +132,11 @@ function catalogueApi(brand: BrandConfig): Plugin {
         .then((request) => handleRewardsRequest(request, catalogueBrand, store.fetchFn))
         .then((response) => send(res, response))
     })
+    middlewares.use('/api/order-history', (req, res) => {
+      void toRequest(req)
+        .then((request) => handleOrderHistoryRequest(request, catalogueBrand, store.fetchFn))
+        .then((response) => send(res, response))
+    })
     middlewares.use('/api/order-status', (req, res) => {
       void toRequest(req)
         .then((request) => handleStatusRequest(request, catalogueBrand, store.payments))
@@ -248,8 +254,8 @@ function seoFiles(brand: BrandConfig, indexable: boolean): Plugin {
 export default defineConfig(({ mode }) => {
   const brand = getBrand(resolveBrandId(mode))
   const indexable = isIndexable()
-  // From Netlify's deploy context, never a variable (src/lib/environment.ts). The app reads it as VITE_APP_ENV:
-  // e.g. the test account (src/lib/store/account.ts) is never in a live-site build.
+  // From Netlify's deploy context, never a variable (src/lib/environment.ts), given to the app as VITE_APP_ENV
+  // for anything that must differ on the live site (nothing in the app needs it since the test account went).
   const environment = environmentFromContext(process.env.CONTEXT)
 
   return {

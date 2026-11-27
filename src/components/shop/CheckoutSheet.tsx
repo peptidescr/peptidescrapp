@@ -29,7 +29,7 @@ import {
   type PlacedOrder,
 } from '../../lib/shop/checkout'
 import { paidUsd, useOrderPaid } from '../../lib/shop/useOrderPaid'
-import { spendTestBalance, useStoreAccount, type StoreAccount } from '../../lib/store/account'
+import { useStoreAccount, type StoreAccount } from '../../lib/store/account'
 import { canSpendPoints, pointsEarnedFor } from '../../lib/store/loyaltyView'
 import { redeemFor, rewardPointsFor, spendEstimate, type SpendChoice } from '../../lib/store/spend'
 import { currentReferral } from '../../lib/store/referral'
@@ -138,13 +138,12 @@ export function CheckoutSheet({
     setProblem(null)
     const lines = view.lines.map(({ line }) => line)
     const sent = effective
-    const store = spendable?.source === 'store'
+    const store = spendable !== null
     const extras = {
       promoCode,
       ref: currentReferral(),
-      // A real account: what the customer chose, for the store to check and use as needed. The test account
-      // (unknown to the stores): our estimate, as a discount.
-      ...(store ? { redeem: redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) } : { discountUsd: applied }),
+      // What the customer chose to spend, for the store to check and use as needed.
+      ...(spendable ? { redeem: redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) } : {}),
     }
     let accessToken = await storeAccessToken()
     let result = await placeOrder(lines, sent, locale, fetch, { ...extras, accessToken })
@@ -166,7 +165,6 @@ export function CheckoutSheet({
         totals: result.totals,
         lines,
       }
-      if (spendable?.source === 'test') spendTestBalance(spend)
       // The store's balance changed (points and credit spent): read it again.
       if (store) void refreshStoreRewards({ force: true, customer })
       setPromo('')
@@ -865,10 +863,8 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
   const { t } = useTranslation()
   const paid = useOrderPaid(order)
   const account = useStoreAccount()
-  // The test account earns when paid (useOrderPaid adds it). A real store earns when the order is delivered, so
-  // for a store account this is only what it should earn then.
-  const pointsEarned = paid && account?.enabled && account.source === 'test' ? pointsEarnedFor(paidUsd(order) ?? 0, account) : 0
-  const pointsToCome = account?.enabled && account.source === 'store' && paidUsd(order) !== undefined ? pointsEarnedFor(paidUsd(order)!, account) : 0
+  // The store earns points when the order is delivered, so this is only what it should earn then.
+  const pointsToCome = account?.enabled && paidUsd(order) !== undefined ? pointsEarnedFor(paidUsd(order)!, account) : 0
   // Paid on the store's page: a card, or (PCR) SINPE or a bank transfer. WhatsApp orders are settled by message.
   const payOnPage = paidOnStorePage(order.paymentMethod)
   const bank = order.paymentMethod === 'sinpe' || order.paymentMethod === 'bank_transfer'
@@ -911,9 +907,6 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
                 ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store: BRAND.store.name })
                 : t('checkout.noPaymentLink', { store: BRAND.store.name })}
         </p>
-        {pointsEarned > 0 && (
-          <p className="rounded-xl bg-positive-lt px-3.5 py-2.5 text-sm font-semibold text-positive">{t('checkout.pointsEarned', { count: pointsEarned })}</p>
-        )}
         {pointsToCome > 0 && (
           <p className="rounded-xl bg-tint px-3.5 py-2.5 text-sm text-foreground">{t('checkout.pointsOnDelivery', { count: pointsToCome })}</p>
         )}

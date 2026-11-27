@@ -4,8 +4,8 @@
  * functions as `context.deploy.context` (CONTEXT isn't available to functions at runtime); both can be
  * `production`, `branch-deploy`, `deploy-preview` or `dev`, and none at all for a plain local run.
  *
- *   production  the live site (`main`). Live orders (UPD only for now; see checkoutSettings); no test account.
- *   staging     branch deploys (the `staging` branch). Orders with sandbox credentials; the test account.
+ *   production  the live site (`main`). Live orders and live card payments (see checkoutSettings).
+ *   staging     branch deploys (the `staging` branch). Orders; UPD card payments on the ChargX sandbox.
  *   preview     pull-request deploy previews. No orders, so a preview can't send orders to a store's staff.
  *   development a local run. Orders only through the local mock store (STORE_CHECKOUT_MOCK=1).
  *

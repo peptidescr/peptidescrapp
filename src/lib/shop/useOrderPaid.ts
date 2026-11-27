@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { earnForPaidOrder } from '../store/account'
-import { fetchPaid, loadPlacedOrder, savePlacedOrder, type PlacedOrder } from './checkout'
+import { fetchPaid, loadPlacedOrder, markOrderPaid, type PlacedOrder } from './checkout'
 
 const POLL_MS = 5000
 /** Asked every few seconds for this long after the order is placed: the usual time it takes to pay. */
@@ -26,14 +25,9 @@ export function paidCheck(order: PlacedOrder | null, now: number): 'poll' | 'onc
   return age <= CHECK_ON_OPEN_MS ? 'once' : null
 }
 
-/**
- * Records a "paid": on the order kept on the phone (only if it's still the last order, so a newer one is never
- * overwritten), and the signed-in account's points for it (the staging test account; once per order).
- */
+/** Records a "paid" on the phone, on the last order and in the order list. */
 function markPaid(order: PlacedOrder): void {
-  const saved = loadPlacedOrder()
-  if (saved?.orderNumber === order.orderNumber) savePlacedOrder({ ...saved, paid: true })
-  earnForPaidOrder(order.orderNumber, paidUsd(order))
+  markOrderPaid(order.orderNumber)
 }
 
 /**
@@ -49,7 +43,7 @@ export async function checkLastOrderPaid(fetchFn: typeof fetch = fetch): Promise
 /**
  * Whether a card order has been paid: asked every few seconds for the first 30 minutes while the page is visible,
  * and again each time the page comes back into view (up to 7 days). Remembers a "paid" on the phone, so it's asked
- * for once. The first "paid" also earns the signed-in account its points (the staging test account; once per order).
+ * for once.
  */
 export function useOrderPaid(order: PlacedOrder | null): boolean {
   // The order number heard to be paid, so a different order never inherits it.

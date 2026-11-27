@@ -6,11 +6,7 @@
  * hard-code any numbers. I can change them any time from my dashboard, so always
  * read them from rules." So a real account carries the rules UPD sent with it
  * (src/lib/store/storeRewards.ts), and every function here takes the rules it
- * works with. TEST_RULES are placeholders for the staging test account only: the
- * marketing lead's proposal as the developer chose it on 18 November (1 point
- * per $1, 100 points = $3, spent from 250; Bench / Lab at $1,500 a year or 25
- * referrals / Institute at $5,000; the Referral Model's $20, +$25 at 5, +$75 at
- * 10; fixed rewards at placeholder prices).
+ * works with. The tests' sample rules are in src/lib/store/testFixtures.ts.
  *
  * These are for explaining and previewing ("this order earns 90 points"), never
  * for deciding what anyone is owed: the store does that.
@@ -83,34 +79,6 @@ export interface FixedReward {
   /** False when the store says it can't be chosen right now. */
   available?: false
 }
-
-/** PLACEHOLDER rules for the staging test account (see the header). Real accounts use the store's. */
-export const TEST_RULES: StoreRules = {
-  pointsPerDollar: 1,
-  pointValueUsd: 0.03,
-  minimumRedeem: 250,
-  tiers: [
-    { tier: 'bench', spendUsd: 0, discountPercent: 0, freeDelivery: false, pointsMultiplier: 1, earlyAccess: false },
-    { tier: 'lab', spendUsd: 1500, referrals: 25, months: 12, discountPercent: 5, freeDelivery: true, pointsMultiplier: 1, earlyAccess: false },
-    { tier: 'institute', spendUsd: 5000, discountPercent: 10, freeDelivery: true, pointsMultiplier: 1.5, earlyAccess: true },
-  ],
-  tierWindowMonths: 12,
-  referral: {
-    creditPerReferralUsd: 20,
-    minimumFirstOrderUsd: 100,
-    milestones: [
-      { referrals: 5, bonusCreditUsd: 25 },
-      { referrals: 10, bonusCreditUsd: 75 },
-      { referrals: 25, tier: 'lab', months: 12 },
-    ],
-  },
-}
-
-/** PLACEHOLDER fixed rewards for the staging test account. */
-export const TEST_FIXED_REWARDS: FixedReward[] = [
-  { id: 'free_delivery', points: 300 },
-  { id: 'reconstitution_solution', points: 400 },
-]
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 

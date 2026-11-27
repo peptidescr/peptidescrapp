@@ -37,9 +37,7 @@
  *                Peptides CR: only if its ChargX store gets our webhook too.
  *
  * A signed-in customer's spending goes as the store's `redeem` object, with
- * their token: the store checks the balance. The staging test account's balance
- * (which the stores don't know) still goes to UPD as a discount under an assumed
- * field name (DISCOUNT_FIELD), which UPD ignores.
+ * their token: the store checks the balance.
  *
  * Keys live only in the site's environment (Netlify), entered by whoever holds
  * them. Nothing here logs a key, a request body or a customer's details.
@@ -105,8 +103,6 @@ export interface CheckoutRequest {
   idNumber?: string
   paymentMethod: PaymentMethod
   language: 'en' | 'es'
-  /** Points and credit the customer chose to apply, in dollars; absent when none. */
-  discountUsd?: number
   /** A promo code the customer typed (UPD only; the store checks it). */
   promoCode?: string
   /**
@@ -126,8 +122,8 @@ export interface Redeem {
   rewards?: string[]
 }
 
-/** The most a customer can apply to one order; a sanity bound, not a rule. */
-export const MAX_DISCOUNT_USD = 10_000
+/** The most credit a customer can apply to one order; a sanity bound, not a rule. */
+export const MAX_CREDIT_USD = 10_000
 const MAX_REDEEM_POINTS = 10_000_000
 const REWARD_ID = /^[a-z0-9_-]{1,40}$/
 /** UPD's website keeps referral codes of 4–32 letters, digits and dashes. */
@@ -145,7 +141,7 @@ function parseRedeem(value: unknown): Redeem | undefined | null {
   }
   if (value.creditUsd !== undefined) {
     const c = value.creditUsd
-    if (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c > MAX_DISCOUNT_USD) return null
+    if (typeof c !== 'number' || !Number.isFinite(c) || c < 0 || c > MAX_CREDIT_USD) return null
     if (c > 0) redeem.creditUsd = Math.round(c * 100) / 100
   }
   if (value.rewards !== undefined) {
@@ -267,12 +263,6 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
 
   const language = input.language === 'es' ? 'es' : 'en'
 
-  let discountUsd: number | undefined
-  if (input.discountUsd !== undefined) {
-    const d = input.discountUsd
-    if (typeof d !== 'number' || !Number.isFinite(d) || d < 0 || d > MAX_DISCOUNT_USD) return { ok: false, field: 'discount' }
-    if (d > 0) discountUsd = Math.round(d * 100) / 100
-  }
   const rawConsent = isRecord(input.consent) ? input.consent : {}
   const consent = { marketing: rawConsent.marketing === true, sms: rawConsent.sms === true, call: rawConsent.call === true }
 
@@ -293,7 +283,6 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
 
   const request: CheckoutRequest = { items, customer: { name, phone, email, address }, paymentMethod: paymentMethod as PaymentMethod, language, consent }
   if (idNumber) request.idNumber = idNumber
-  if (discountUsd !== undefined) request.discountUsd = discountUsd
   if (promoCode !== undefined) request.promoCode = promoCode
   if (redeem) request.redeem = redeem
   if (ref !== undefined) request.ref = ref
@@ -306,13 +295,6 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
 
 const UPD_ORDERS_URL = 'https://www.usapeptidedepot.com/api/orders'
 const CHARGX_PAYMENT_REQUEST_URL = 'https://api.chargx.io/v1/payment-request'
-
-/**
- * ASSUMED field name for the staging test account's points and credit applied to a UPD order (UPD doesn't know
- * that balance and ignores the field). Real accounts spend with `redeem`. Whatever the store does with it, its
- * returned total is what the app shows and the customer pays.
- */
-export const DISCOUNT_FIELD = 'discountUsd'
 
 export interface StoreRequest {
   url: string
@@ -359,7 +341,6 @@ export function buildStoreRequest(request: CheckoutRequest, token?: string, now:
     shippingProtection: false,
     firstTouch: appAttribution(now),
     lastTouch: appAttribution(now),
-    ...(request.discountUsd ? { [DISCOUNT_FIELD]: request.discountUsd } : {}),
   })
   return {
     url: UPD_ORDERS_URL,

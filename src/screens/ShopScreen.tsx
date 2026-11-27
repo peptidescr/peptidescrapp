@@ -7,11 +7,13 @@ import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Stepper } from '@/components/ui/stepper'
 import { EmptyState } from '../components/EmptyState'
 import { CheckoutSheet, OrderResult } from '../components/shop/CheckoutSheet'
+import { OrdersView } from '../components/shop/OrdersView'
 import { addToCart, MAX_LINE_QTY, useGlobalCart, viewCart } from '../lib/shop/cart'
 import { loadPlacedOrder, type PlacedOrder } from '../lib/shop/checkout'
 import { useOrderPaid } from '../lib/shop/useOrderPaid'
@@ -53,8 +55,12 @@ export function ShopScreen() {
   const [category, setCategory] = useState<string | null>(null)
   const [open, setOpen] = useState<ShopProduct | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
-  const [orderOpen, setOrderOpen] = useState(false)
+  // The order whose "Order placed" sheet is open: the last one (from the card at the top) or one from Orders.
+  const [shownOrder, setShownOrder] = useState<PlacedOrder | null>(null)
   const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(() => recentOrder(loadPlacedOrder()))
+  const [view, setView] = useState<'products' | 'orders'>('products')
+  // Bumped when an order is placed, so Orders reads the phone's list again.
+  const [ordersVersion, setOrdersVersion] = useState(0)
   const cartSource = useGlobalCart()
   const cart = cartSource.lines
 
@@ -77,7 +83,22 @@ export function ShopScreen() {
         <p className="mt-1 text-[13px] leading-snug text-muted-foreground">{t('shop.subtitle', { store: BRAND.store.name })}</p>
       </header>
 
-      {lastOrder && <LastOrderCard order={lastOrder} onOpen={() => setOrderOpen(true)} />}
+      <Segmented
+        ariaLabel={t('shop.sections')}
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'products', label: t('shop.viewProducts') },
+          { value: 'orders', label: t('shop.viewOrders') },
+        ]}
+        className="sm:max-w-xs"
+      />
+
+      {view === 'orders' && <OrdersView locale={locale} version={ordersVersion} onOpenOrder={setShownOrder} />}
+
+      {view === 'products' && (
+      <>
+      {lastOrder && <LastOrderCard order={lastOrder} onOpen={() => setShownOrder(lastOrder)} />}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="relative block sm:flex-1">
@@ -145,6 +166,8 @@ export function ShopScreen() {
         ))}
 
       <p className="px-1 text-xs leading-relaxed text-muted-foreground">{t('shop.priceNote')}</p>
+      </>
+      )}
 
       {canOrder && cart.length > 0 && (
         // Above the tab bar (3.5rem), in the page's own gutters.
@@ -170,16 +193,19 @@ export function ShopScreen() {
           locale={locale}
           cart={cartSource}
           order={lastOrder}
-          onPlaced={setLastOrder}
+          onPlaced={(order) => {
+            setLastOrder(order)
+            setOrdersVersion((v) => v + 1)
+          }}
         />
       )}
-      <Sheet open={orderOpen && lastOrder !== null} onOpenChange={setOrderOpen}>
+      <Sheet open={shownOrder !== null} onOpenChange={(open) => !open && setShownOrder(null)}>
         <SheetContent>
           <SheetHeader className="pr-14">
             <SheetTitle>{t('checkout.resultTitle')}</SheetTitle>
             <SheetDescription className="sr-only">{t('checkout.resultTitle')}</SheetDescription>
           </SheetHeader>
-          {lastOrder && <OrderResult order={lastOrder} locale={locale} onDone={() => setOrderOpen(false)} />}
+          {shownOrder && <OrderResult order={shownOrder} locale={locale} onDone={() => setShownOrder(null)} />}
         </SheetContent>
       </Sheet>
     </div>

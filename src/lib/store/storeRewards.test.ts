@@ -11,7 +11,6 @@ describe("readRewards (UPD's sample reply, exact field names)", () => {
   it('reads the sample into the account the screens draw', () => {
     const a = readRewards(SAMPLE_REWARDS, { email: 'jane@example.com', name: 'Jane' })
     expect(a).toMatchObject({
-      source: 'store',
       enabled: true,
       displayName: 'Jane',
       points: 1240,

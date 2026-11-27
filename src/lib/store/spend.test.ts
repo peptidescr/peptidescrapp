@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { SAMPLE_STATE, testAccount } from './account'
+import { SAMPLE_ACCOUNT } from './testFixtures'
 import { NO_SPEND, redeemFor, spendEstimate } from './spend'
 
-const account = testAccount(SAMPLE_STATE, new Date('2026-11-18T12:00:00Z')) // 900 points ($27), $60 credit
+const account = SAMPLE_ACCOUNT // 900 points ($27), $60 credit
 
 describe('spendEstimate', () => {
   it('takes credit first, then points, never more than the order needs', () => {

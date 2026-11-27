@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { SAMPLE_STATE, testAccount, type StoreAccount } from './account'
+import type { StoreAccount } from './account'
+import { SAMPLE_ACCOUNT, TEST_RULES } from './testFixtures'
 import {
   canSpendPoints,
   creditEarnedUsd,
@@ -17,16 +18,14 @@ import {
   tierName,
   trackSpend,
 } from './loyaltyView'
-import { TEST_RULES, tierRule } from './rules'
+import { tierRule } from './rules'
 
-const now = new Date('2026-11-18T12:00:00Z')
-const account = testAccount(SAMPLE_STATE, now)
+const account = SAMPLE_ACCOUNT
 const t = (key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ''}`
 
 /** A store account as UPD would send it, with its own (different) numbers. */
 const store: StoreAccount = {
   ...account,
-  source: 'store',
   points: 400,
   pointsValueUsd: 20,
   creditUsd: 10,

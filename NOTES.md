@@ -3120,3 +3120,24 @@ first real test: a SINPE or transfer order, left unpaid, which PCR then cancels.
 paused" then, as for UPD. **Checked:** typecheck, lint, 618 tests for UPD, 617 of 618 for PCR (the old
 `brands.test` appName failure), both brands build. Not clicked through in a browser against PCR (needs a PCR
 sign-in, which only the user has).
+
+## Orders view in the Shop; the test account removed (27 November 2026, on `staging`)
+
+**Orders.** The Shop tab has a Products | Orders switch. Orders lists the customer's past orders, newest first:
+- The store's list when it has one: `GET /api/order-history` (`netlify/lib/orderHistory.ts`) asks the store's
+  `/api/customer/orders` with the customer's token. **Neither store has it** (checked: 404 at both, the same as a
+  made-up address, while `/api/customer/rewards` answers 401). Asked of both developers in our shape (`orderNumber,
+  date, status, currency, total, items[{name, qty, price}]`); the reader is ASSUMED until a store documents its reply.
+- Until then, the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
+  last order is included). A phone order opens the same "Order placed" sheet (pay, status); a store order opens its
+  lines and total. "Paid" now updates the list as well as the last order (`markOrderPaid`).
+
+**Test account removed.** Both stores have test customers on their own accounts, so the app's own test account went:
+`TEST_SIGN_IN`, the sample balance on the phone, points earned on "paid", Refer's +1/+5 friends tools, and the
+`discountUsd` field it sent with orders (server and client). `StoreAccount` no longer has `source`. The sample rules
+and account live on as test fixtures only (`src/lib/store/testFixtures.ts`). Sign-in buttons now show only the
+store's sign-in; a build without the store's Supabase settings shows "sign-in coming". Old `store-test-account-v3`
+data left on phones is inert.
+
+**Checked:** typecheck, lint, 611 tests for UPD, 610 of 611 for PCR (the old `brands.test` failure), both brands
+build with no test-account code in the bundle. Not clicked through in a browser.

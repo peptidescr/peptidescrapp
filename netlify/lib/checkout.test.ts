@@ -456,20 +456,12 @@ describe('buildStoreRequest (UPD)', () => {
     expect(customerToken(null)).toBeUndefined()
   })
 
-  it('sends the test balance under the assumed field name, and consent only when ticked', () => {
+  it('sends consent only when ticked, and never a discount of the app\'s own', () => {
     const u = parseCheckoutRequest(updInput({ discountUsd: 12.345, consent: { sms: true, call: 'yes' } }), 'upd')
     if (!u.ok) throw new Error('setup')
-    expect(JSON.parse(buildStoreRequest(u.request).body)).toMatchObject({ discountUsd: 12.35, smsConsent: true, callConsent: false })
-    // No balance applied: no discount field at all.
-    const none = parseCheckoutRequest(updInput(), 'upd')
-    if (!none.ok) throw new Error('setup')
-    expect(JSON.parse(buildStoreRequest(none.request).body)).not.toHaveProperty('discountUsd')
-  })
-
-  it('refuses a discount that is negative, not a number, or absurd', () => {
-    expect(parseCheckoutRequest(updInput({ discountUsd: -1 }), 'upd')).toEqual({ ok: false, field: 'discount' })
-    expect(parseCheckoutRequest(updInput({ discountUsd: '5' }), 'upd')).toEqual({ ok: false, field: 'discount' })
-    expect(parseCheckoutRequest(updInput({ discountUsd: 1e9 }), 'upd')).toEqual({ ok: false, field: 'discount' })
+    const body = JSON.parse(buildStoreRequest(u.request).body)
+    expect(body).toMatchObject({ smsConsent: true, callConsent: false })
+    expect(body).not.toHaveProperty('discountUsd')
   })
 })
 
