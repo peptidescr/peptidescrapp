@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readOrderRow } from './storeOrders'
 
-// The columns PCR's developer named (27 November 2026); the values are made up.
+// The columns PCR's developer named (27 November 2026; UPD's are the same); the values are made up.
 const row = {
   id: 'b1c2',
   order_number: 'APP-0123456789ABCDEF',
@@ -21,7 +21,7 @@ const row = {
   shipping_address: 'Barrio Escalante, Casa 14, San José',
 }
 
-describe("readOrderRow (PCR's orders table)", () => {
+describe("readOrderRow (the store's orders table)", () => {
   it('reads a row into what the Orders view shows, numbers as numbers', () => {
     expect(readOrderRow(row)).toEqual({
       orderNumber: 'APP-0123456789ABCDEF',

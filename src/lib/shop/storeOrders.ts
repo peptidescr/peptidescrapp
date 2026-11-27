@@ -1,8 +1,9 @@
 /**
  * The signed-in customer's past orders from the store, for the Shop's Orders view.
  *
- * Peptides CR (its developer, 27 November 2026): there is no orders endpoint; the app reads them straight from
- * PCR's Supabase with the customer's own session, the same as PCR's account page:
+ * Both stores, the same way (PCR's developer gave the query, 27 November 2026; the user confirmed UPD is the same):
+ * there is no orders endpoint; the app reads them straight from the store's Supabase with the customer's own session,
+ * the same as the store's account page:
  *
  *   from('orders').select('id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,
  *     payment_method,shipping_address').order('created_at', { ascending: false })
@@ -10,14 +11,13 @@
  * Row-level security returns only that customer's orders. App orders sent with the Bearer token are linked to the
  * account automatically, so this list includes them, and website orders too.
  *
- * USA Peptide Depot: not offered yet (its orders table is laid out differently and the app reading it hasn't been
- * agreed), so the Orders view shows the orders placed in the app on this phone (checkout.ts, loadOrderHistory).
+ * When the list can't be read (signed out, or the store refuses the query), the Orders view shows the orders placed
+ * in the app on this phone instead (checkout.ts, loadOrderHistory).
  *
  * The shape of `items` wasn't given; it's read as a list of `{ product | name, qty | quantity, price }`, the way
  * PCR's order API takes items. An item that can't be read is left out, never guessed.
  */
 import { useEffect, useState } from 'react'
-import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
 
 export interface StoreOrderItem {
@@ -46,8 +46,6 @@ export interface StoreOrder {
 /** 'local': no store list (not signed in, a store without one, or it couldn't be read): show the phone's. */
 export type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
 
-/** Whether this brand's store lets the app read the customer's orders. */
-export const STORE_ORDERS = BRAND.id === 'pcr'
 
 const COLUMNS = 'id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,payment_method,shipping_address'
 const MAX_ORDERS = 50
@@ -102,7 +100,7 @@ function readItems(value: unknown): StoreOrderItem[] {
     .filter((i): i is StoreOrderItem => i !== null)
 }
 
-/** One row of PCR's `orders` table as the app shows it; null when it has no usable number or date. */
+/** One row of the store's `orders` table as the app shows it; null when it has no usable number or date. */
 export function readOrderRow(row: unknown): StoreOrder | null {
   if (!isRecord(row)) return null
   const orderNumber = text(row, ['order_number'], 64)
@@ -129,7 +127,6 @@ export function readOrderRow(row: unknown): StoreOrder | null {
 
 /** The customer's orders from the store, newest first; null when there's no list to show. */
 export async function fetchStoreOrders(): Promise<StoreOrder[] | null> {
-  if (!STORE_ORDERS) return null
   const client = await storeClient()
   if (!client) return null
   try {
@@ -144,7 +141,7 @@ export async function fetchStoreOrders(): Promise<StoreOrder[] | null> {
 /** The store's list for the signed-in customer, read when the Orders view opens and when they sign in as someone else. */
 export function useStoreOrders(): StoreOrdersState {
   const email = useStoreCustomer()?.email
-  const on = STORE_ORDERS && STORE_SIGN_IN && email !== undefined
+  const on = STORE_SIGN_IN && email !== undefined
   // The answer, and whose it is: a different customer's (or none yet) reads as still loading.
   const [answer, setAnswer] = useState<{ email: string; orders: StoreOrder[] | null } | null>(null)
   useEffect(() => {

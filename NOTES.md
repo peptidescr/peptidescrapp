@@ -3130,9 +3130,11 @@ sign-in, which only the user has).
   that customer's orders; app orders sent with the token are linked automatically, website orders are there too.
   `items`' shape wasn't given: read as `{ product | name, qty | quantity, price }` (`src/lib/shop/storeOrders.ts`).
   A store order opens its lines, total, tracking number, payment method and address.
-- **UPD:** no store list (no endpoint: `/api/customer/orders` is 404; its orders table differs and reading it
-  isn't agreed). A first try at a server endpoint guessing one was removed.
-- Otherwise (UPD, or PCR when the read fails), the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
+- **UPD:** the same query on UPD's Supabase (the user: "UPD should be the exact same as PCR"). `/api/customer/orders`
+  is 404 at both stores; a first try at a server endpoint guessing one was removed. Not yet seen against UPD's real
+  table: if a column is missing Supabase refuses the query and the phone's list shows instead; if UPD keeps lines
+  only in `order_items` (seen in its site code, 18 November), orders show without item lines.
+- Otherwise (signed out, or the read fails), the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
   last order is included). A phone order opens the same "Order placed" sheet (pay, status); a store order opens its
   lines and total. "Paid" now updates the list as well as the last order (`markOrderPaid`).
 

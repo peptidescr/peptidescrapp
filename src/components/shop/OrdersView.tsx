@@ -13,8 +13,8 @@ const KNOWN_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered',
 
 /**
  * The Shop's Orders view: the customer's past orders, newest first. The store's own list when the app can read it
- * (Peptides CR, from its Supabase with the customer's session: website orders too, with real statuses and
- * tracking; see src/lib/shop/storeOrders.ts), else the orders placed in the app on this phone. A phone order opens
+ * (from the store's Supabase with the customer's session: website orders too, with real statuses and tracking; see
+ * src/lib/shop/storeOrders.ts), else the orders placed in the app on this phone. A phone order opens
  * the same "Order placed" sheet as after checkout (pay, or its status); a store order opens its details.
  *
  * `version` changes when an order is placed, so a new one shows straight away.
