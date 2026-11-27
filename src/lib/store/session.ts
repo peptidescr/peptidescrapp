@@ -1,19 +1,18 @@
 /**
- * Signing in with the store's own customer account (Part B). USA Peptide Depot
- * keeps its accounts in Supabase, and its website signs in with email and
- * password there; the app does the same, with UPD's OK (2026-11-18), through
- * Supabase's official client. Creating an account and resetting a password stay
- * on UPD's website (its My Account page).
+ * Signing in with the store's own customer account (Part B). Both stores keep
+ * their accounts in Supabase, each in its own project (a UPD account doesn't
+ * exist at Peptides CR), and sign in with email and password there; the app does
+ * the same, with each store's OK (UPD 18 November 2026, PCR 27 November),
+ * through Supabase's official client.
  *
  * The project's address and public key are given to this build in
- * VITE_UPD_SUPABASE_URL and VITE_UPD_SUPABASE_ANON_KEY (Netlify settings, never
- * a committed file). The public key is meant to ship inside apps; the
+ * VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (Netlify settings, never a
+ * committed file): the same names on both brands, each brand's site holding its
+ * own store's project. The public key is meant to ship inside apps; the
  * customer's password goes straight to Supabase and is never kept or seen here.
  *
- * The signed-in customer's token goes with their orders (UPD links the order to
- * the account, as its website does) and, once UPD ships it, to the rewards
- * endpoint. Until then a real account shows no points; the staging test account
- * (account.ts) still stands in for trying them.
+ * The signed-in customer's token goes with their orders (the store links the
+ * order to the account) and to the rewards endpoint.
  *
  * The client library is loaded only when someone signs in or a session was kept
  * on this phone, so the app's first load doesn't carry it.
@@ -23,17 +22,16 @@ import { useSyncExternalStore } from 'react'
 import { BRAND } from '@/brand'
 
 // Pasted values often carry a space or a trailing slash; neither should switch sign-in off.
-const SUPABASE_URL: string = String(import.meta.env.VITE_UPD_SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
-const SUPABASE_KEY: string = String(import.meta.env.VITE_UPD_SUPABASE_ANON_KEY ?? '').trim()
+const SUPABASE_URL: string = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
+const SUPABASE_KEY: string = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
 
-/** Where the session is kept on the phone (Supabase's own format, under the app's name). */
-const STORAGE_KEY = 'upd-store-auth'
+/** Where the session is kept on the phone (Supabase's own format, under the brand's name). */
+const STORAGE_KEY = `${BRAND.id}-store-auth`
 
-/** Whether this build signs in with real store accounts: UPD, the store turned on, and the project given. */
-export const STORE_SIGN_IN =
-  BRAND.id === 'upd' && BRAND.features.store && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPABASE_URL) && SUPABASE_KEY.length > 20
+/** Whether this build signs in with real store accounts: the store turned on, and the project given. */
+export const STORE_SIGN_IN = BRAND.features.store && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPABASE_URL) && SUPABASE_KEY.length > 20
 
-/** UPD's My Account page: creating an account and resetting a password happen there. */
+/** The store's My Account page: where accounts are made and passwords reset when the app can't do it itself. */
 export const ACCOUNT_PAGE_URL = `${BRAND.store.url}/my-account`
 
 export interface StoreCustomer {

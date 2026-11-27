@@ -1016,7 +1016,9 @@
     "payWith": "Pay with",
     "method": {
       "card": "Card",
-      "whatsapp": "WhatsApp"
+      "whatsapp": "WhatsApp",
+      "sinpe": "SINPE",
+      "bank_transfer": "Bank transfer"
     },
     "cardNote": "You’ll pay on {{store}}’s secure payment page. Your card never goes through this app.",
     "whatsappNote": "The team will message you on WhatsApp to confirm your order and how to pay.",
@@ -1044,7 +1046,8 @@
       "state": "Use the two-letter state, like TX.",
       "zip": "Use a five-digit ZIP code.",
       "researchAck": "The store needs this confirmation to take the order.",
-      "promo": "Use only letters, numbers and dashes (2 to 40)."
+      "promo": "Use only letters, numbers and dashes (2 to 40).",
+      "idNumber": "Enter your ID number: 5 to 20 letters or digits."
     },
     "problem": {
       "refused": "The store couldn’t take this order. Check your cart and details and try again.",
@@ -1118,7 +1121,11 @@
     "pointsOnDelivery_other": "This order should earn you {{count}} points once it’s delivered.",
     "signInTitle": "Sign in to order",
     "signInSubtitle": "{{store}} takes app orders from signed-in customers, so your points and credit come with every order.",
-    "signInUnavailable": "Ordering in the app needs a {{store}} account, and this version of the app can’t sign in yet."
+    "signInUnavailable": "Ordering in the app needs a {{store}} account, and this version of the app can’t sign in yet.",
+    "idNumber": "ID number",
+    "idNumberHint": "Your cédula, DIMEX or passport number. The courier needs it to deliver.",
+    "bankNote": "After you place the order, {{store}}’s payment page shows the details for paying.",
+    "bankNext": "Open the payment page for the details. {{store}} confirms your order once the payment arrives."
   },
   "signIn": {
     "email": "Email",

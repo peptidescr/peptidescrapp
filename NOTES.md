@@ -3086,3 +3086,37 @@ customer closes it and the status follows the webhook.
 sandbox, and a sandbox-mode link refused. Not checked end to end: a real live payment (no real-money tests, by
 the user's choice). The first real customer order is the first live run, so watch the function log then. No
 schema change since `main`, so rolling back is a plain redeploy.
+
+## Peptides CR: sign-in, rewards, invites and orders (27 November 2026, on `staging`)
+
+PCR's developer opened the same API shapes as UPD's, at `https://catalog.peptidescostarica.net`, with PCR's own
+Supabase project (UPD accounts don't exist there). Both brands now share one code path:
+
+- **Sign-in** (`session.ts`): `STORE_SIGN_IN` is no longer UPD-only. The variables are now `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY` on both sites (were `VITE_UPD_SUPABASE_*`). The session key stays `upd-store-auth` on
+  UPD, so signed-in UPD customers stay signed in.
+- **Sign-up and reset** (`accountForms.ts`): to `BRAND.store.apiUrl` (new; PCR's is the catalog host). PCR's body
+  adds `lang` and has no marketing opt-in (the box is hidden on PCR); its reply is `{ ok, sent, message }`.
+- **Rewards** (`netlify/lib/rewards.ts`): PCR's `/api/customer/rewards`; the reader takes the fields bare or in
+  `data`. PCR's points buy only `free_delivery` for now (the list comes from the answer).
+- **Invites** (`referral.ts`): PCR's links are `?invite=CODE` (PCR uses `ref` for ad tracking); sent as `referralCode`.
+- **Orders** (`netlify/lib/pcrOrders.ts`): `POST /api/orders/create` with the Bearer token: a `dryRun` quote, then
+  the order with the quote's `pricing` totals (one retry on 409 price_changed). Our order number `APP-` + 16.
+  Items carry name and shelf price read on the server from PCR's product list, never from the app. New: ID number
+  (cédula/DIMEX/passport, the courier needs it), SINPE and bank transfer (PCR's pay-bank page), card (pay-card
+  page). The old partner API (keys, signed orders, CRM consent post, partner products) is gone.
+- **Paid status**: the app waits for a payment only when the server says `paymentTracked` (a card, on a site with
+  `CHARGX_WEBHOOK_SECRET`). Otherwise the order shows "Placed" and the store emails; no endless "Waiting".
+
+**Assumed, to confirm with PCR's developer:** items name the product "as `products.product` exactly", a field the
+public list doesn't have. We send the size's name as our catalogue gives it ("GLPTZ 10 mg"; `pcrItemName`). A
+wrong guess fails at the quote (400, items) before any order exists.
+
+**PCR has no sandbox.** An order placed from staging is real and its pay pages take real money. Every order
+starts with the quote, so a wrong item name or a refused redeem stops there with PCR's message and no order. The
+first real test: a SINPE or transfer order, left unpaid, which PCR then cancels.
+
+**Not done:** "if `enabled` is false, still show the balance" (PCR's ask). The app still shows "Rewards are
+paused" then, as for UPD. **Checked:** typecheck, lint, 618 tests for UPD, 617 of 618 for PCR (the old
+`brands.test` appName failure), both brands build. Not clicked through in a browser against PCR (needs a PCR
+sign-in, which only the user has).

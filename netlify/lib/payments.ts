@@ -9,8 +9,8 @@
  * The store marks its own order paid from its own webhook; this is only how
  * the app hears about it. ChargX's docs name `data.object.external_order_id`
  * as the merchant's reference, which the app sets on UPD's payments; failing
- * that the order number is found by its shape (PTR-… for Peptides CR, USP-…
- * for USA Peptide Depot) wherever it sits in the event. Until a real sandbox
+ * that the order number is found by its shape (APP-… for Peptides CR's app
+ * orders, USP-… for USA Peptide Depot) wherever it sits in the event. Until a real sandbox
  * event confirms the shape, an event without one logs its field names (never
  * their values) so it can be read off the function log.
  *
@@ -33,7 +33,8 @@ export interface PaymentStore {
   set(orderNumber: string, record: PaidRecord): Promise<void>
 }
 
-const ORDER_PREFIX: Record<CatalogueBrand, string> = { pcr: 'PTR-', upd: 'USP-' }
+/** UPD's order numbers; Peptides CR's app orders carry the number this app gives them (netlify/lib/pcrOrders.ts). */
+const ORDER_PREFIX: Record<CatalogueBrand, string> = { pcr: 'APP-', upd: 'USP-' }
 const MAX_WEBHOOK_CHARS = 64_000
 
 /** A full order number for this brand: its prefix and up to 36 letters, digits or dashes. */

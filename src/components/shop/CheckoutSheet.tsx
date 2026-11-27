@@ -18,6 +18,7 @@ import {
   firstInvalidField,
   forgetSavedCustomer,
   loadSavedCustomer,
+  paidOnStorePage,
   paymentMethodsFor,
   placeOrder,
   saveCustomer,
@@ -41,8 +42,8 @@ import { StoreAccountForms, type AccountMode } from './StoreSignIn'
 
 type Step = 'cart' | 'confirm' | 'details' | 'result'
 
-/** UPD refuses app orders from customers who aren't signed in (guest orders are blocked from the app). */
-const SIGN_IN_TO_ORDER = BRAND.id === 'upd'
+/** Both stores refuse app orders from customers who aren't signed in (guest orders are blocked from the app). */
+const SIGN_IN_TO_ORDER = true
 
 /** What went wrong with the last attempt, shown above the button. */
 type Problem = { kind: 'refused'; message?: string } | { kind: 'notSent' } | { kind: 'off' } | { kind: 'invalid' } | { kind: 'unauthorized' }
@@ -140,9 +141,9 @@ export function CheckoutSheet({
     const store = spendable?.source === 'store'
     const extras = {
       promoCode,
-      ref: BRAND.id === 'upd' ? currentReferral() : undefined,
-      // A real account: what the customer chose, for UPD to check and use as needed. The test account (unknown to
-      // UPD): our estimate, as a discount.
+      ref: currentReferral(),
+      // A real account: what the customer chose, for the store to check and use as needed. The test account
+      // (unknown to the stores): our estimate, as a discount.
       ...(store ? { redeem: redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) } : { discountUsd: applied }),
     }
     let accessToken = await storeAccessToken()
@@ -161,6 +162,7 @@ export function CheckoutSheet({
         paymentMethod: form.paymentMethod,
         paymentUrl: result.paymentUrl,
         ...(result.embedUrl ? { embedUrl: result.embedUrl } : {}),
+        ...(result.paymentUrl && !result.paymentTracked ? { untracked: true } : {}),
         totals: result.totals,
         lines,
       }
@@ -185,11 +187,13 @@ export function CheckoutSheet({
       setStep('result')
       return
     }
+    // A refusal can be the store saying the balance moved since it was read (PCR's redeem_changed): read it again.
+    if (result.kind === 'refused' && store) void refreshStoreRewards({ force: true, customer })
     setProblem(result.kind === 'refused' ? { kind: 'refused', message: result.message } : { kind: result.kind })
   }
 
-  // UPD takes app orders from signed-in customers only (its developer, 20 November 2026): before the details, the
-  // customer signs in (or creates an account) right here.
+  // Both stores take app orders from signed-in customers only: before the details, the customer signs in (or
+  // creates an account) right here.
   const signInFirst = SIGN_IN_TO_ORDER && !customer && (step === 'confirm' || step === 'details')
 
   const title = signInFirst
@@ -475,6 +479,19 @@ export function CheckoutSheet({
                   onChange={(e) => update('email', e.target.value)}
                 />
               </Field>
+              {BRAND.id === 'pcr' && (
+                <Field id="idNumber" label={t('checkout.idNumber')} hint={t('checkout.idNumberHint')} error={invalid === 'idNumber' ? t('checkout.errors.idNumber') : undefined}>
+                  <Input
+                    id="checkout-idNumber"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={form.idNumber}
+                    maxLength={30}
+                    onChange={(e) => update('idNumber', e.target.value)}
+                  />
+                </Field>
+              )}
               <Field id="line1" label={t('checkout.line1')} error={invalid === 'line1' ? t('checkout.errors.required') : undefined}>
                 <Input
                   id="checkout-line1"
@@ -528,11 +545,17 @@ export function CheckoutSheet({
                     value={form.paymentMethod}
                     onChange={(value) => update('paymentMethod', value)}
                     options={paymentMethodsFor(BRAND.id).map((m) => ({ value: m, label: t(`checkout.method.${m}`) }))}
+                    // Four (PCR) in two rows, so "Transferencia" fits a 320px phone.
+                    className={paymentMethodsFor(BRAND.id).length > 3 ? 'grid grid-cols-2' : undefined}
                   />
                 </div>
               )}
               <p className="text-xs leading-relaxed text-muted-foreground">
-                {form.paymentMethod === 'card' ? t('checkout.cardNote', { store: BRAND.store.name }) : t('checkout.whatsappNote')}
+                {form.paymentMethod === 'card'
+                  ? t('checkout.cardNote', { store: BRAND.store.name })
+                  : form.paymentMethod === 'whatsapp'
+                    ? t('checkout.whatsappNote')
+                    : t('checkout.bankNote', { store: BRAND.store.name })}
               </p>
 
               <label className="flex min-h-11 shrink-0 items-start gap-3 rounded-xl bg-secondary p-3">
@@ -732,20 +755,17 @@ function SignedInNote({ email }: { email: string }) {
 }
 
 /**
- * The contact permissions each store asks for, unticked unless the customer
- * ticks them and never remembered: Peptides CR's doc makes them the legal
- * basis for messaging (one box: news and offers by WhatsApp); UPD's order takes
- * texts and calls separately.
+ * The contact permissions the store's order takes, unticked unless the customer
+ * ticks them and never remembered: UPD's order takes texts and calls
+ * separately. Peptides CR's app order takes none, so it shows no boxes.
  */
 function ConsentBoxes({ form, update }: { form: CheckoutForm; update: <K extends keyof CheckoutForm>(key: K, value: CheckoutForm[K]) => void }) {
   const { t } = useTranslation()
-  const boxes: { key: 'marketingConsent' | 'smsConsent' | 'callConsent'; label: string }[] =
-    BRAND.id === 'pcr'
-      ? [{ key: 'marketingConsent', label: t('checkout.consentWhatsapp', { store: BRAND.store.name }) }]
-      : [
-          { key: 'smsConsent', label: t('checkout.consentSms', { store: BRAND.store.name }) },
-          { key: 'callConsent', label: t('checkout.consentCall', { store: BRAND.store.name }) },
-        ]
+  if (BRAND.id === 'pcr') return null
+  const boxes: { key: 'smsConsent' | 'callConsent'; label: string }[] = [
+    { key: 'smsConsent', label: t('checkout.consentSms', { store: BRAND.store.name }) },
+    { key: 'callConsent', label: t('checkout.consentCall', { store: BRAND.store.name }) },
+  ]
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className="sr-only">{t('checkout.consentLegend')}</legend>
@@ -849,13 +869,17 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
   // for a store account this is only what it should earn then.
   const pointsEarned = paid && account?.enabled && account.source === 'test' ? pointsEarnedFor(paidUsd(order) ?? 0, account) : 0
   const pointsToCome = account?.enabled && account.source === 'store' && paidUsd(order) !== undefined ? pointsEarnedFor(paidUsd(order)!, account) : 0
-  const card = order.paymentMethod === 'card'
+  // Paid on the store's page: a card, or (PCR) SINPE or a bank transfer. WhatsApp orders are settled by message.
+  const payOnPage = paidOnStorePage(order.paymentMethod)
+  const bank = order.paymentMethod === 'sinpe' || order.paymentMethod === 'bank_transfer'
   // The in-app payment form, and what it came back with (paid, or cancelled).
   const [paying, setPaying] = useState(false)
   const [returned, setReturned] = useState<'success' | 'cancel' | null>(null)
   // A payment can be made from the store's link or ChargX's form shown inside the app (either one is enough).
   const hasPaymentLink = order.paymentUrl !== undefined || order.embedUrl !== undefined
-  const needsPayment = card && hasPaymentLink && !paid
+  const needsPayment = payOnPage && hasPaymentLink && !paid
+  // Waiting for the payment only where this site hears of it (a card, with its webhook set up).
+  const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked
   // The store's total is 0 only when its rewards covered the whole order (it then asks for no payment).
   const nothingToPay = order.totals?.total === 0
   const arrives =
@@ -879,12 +903,12 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
         <p aria-live="polite" className="text-sm leading-relaxed text-foreground">
           {nothingToPay
             ? t('checkout.nothingToPay', { store: BRAND.store.name })
-            : !card
+            : !payOnPage
             ? t('checkout.whatsappNext')
             : paid
               ? t('checkout.paid', { store: BRAND.store.name })
               : hasPaymentLink
-                ? t('checkout.payNext')
+                ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store: BRAND.store.name })
                 : t('checkout.noPaymentLink', { store: BRAND.store.name })}
         </p>
         {pointsEarned > 0 && (
@@ -893,7 +917,7 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
         {pointsToCome > 0 && (
           <p className="rounded-xl bg-tint px-3.5 py-2.5 text-sm text-foreground">{t('checkout.pointsOnDelivery', { count: pointsToCome })}</p>
         )}
-        {needsPayment && (
+        {waiting && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" />
             {returned === 'success' ? t('checkout.confirmingPayment') : t('checkout.waitingForPayment')}

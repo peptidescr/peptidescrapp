@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { FetchLike } from './catalogue.ts'
 import {
@@ -14,10 +13,10 @@ import {
   startUpdCardPayment,
 } from './checkout.ts'
 
-// Made-up values; no real key appears anywhere in the repo.
-const PCR_ENV = { PCR_PARTNER_KEY: 'pk_sandbox_test-not-real', PCR_SIGNING_SECRET: 'test-secret-not-real' }
+// Made-up values; no real key appears anywhere in the repo. Neither store's order needs a key of ours.
+const PCR_ENV = {}
 const UPD_ENV = {}
-const PCR_ID = '11111111-2222-4333-8444-555555555555'
+const PCR_ID = 'glptz-10-mg'
 
 const pcrInput = (over: Record<string, unknown> = {}) => ({
   items: [{ ref: PCR_ID, qty: 2 }],
@@ -27,6 +26,7 @@ const pcrInput = (over: Record<string, unknown> = {}) => ({
     email: 'maria@example.com',
     address: { line1: 'Barrio Escalante, Casa 14', city: 'San José', region: 'San José' },
   },
+  idNumber: '1-2345-6789',
   paymentMethod: 'card',
   language: 'es',
   researchUseAck: true,
@@ -64,14 +64,14 @@ const FORM = 'https://dashboard.chargx.io/payment-form/01TEST'
 
 describe('UPD orders and their card payment', () => {
   it('reads the reply UPD\'s own website reads, and the spec\'s, keeping the payment token on the server', () => {
-    const real = readStoreAnswer('upd', 201, { data: { order: { orderNumber: 'USP-77', status: 'pending', grandTotal: 92.5, subtotal: 90, shippingTotal: 2.5 }, payment: { token: 'tok-1' } } })
+    const real = readStoreAnswer(201, { data: { order: { orderNumber: 'USP-77', status: 'pending', grandTotal: 92.5, subtotal: 90, shippingTotal: 2.5 }, payment: { token: 'tok-1' } } })
     expect(real).toEqual({ kind: 'placed', orderNumber: 'USP-77', status: 'pending', totals: { currency: 'USD', total: 92.5, goods: 90, shipping: 2.5 }, paymentToken: 'tok-1' })
-    expect(readStoreAnswer('upd', 200, { order: { orderNumber: 'USP-78', grandTotal: 10 } })).toMatchObject({ kind: 'placed', orderNumber: 'USP-78' })
+    expect(readStoreAnswer(200, { order: { orderNumber: 'USP-78', grandTotal: 10 } })).toMatchObject({ kind: 'placed', orderNumber: 'USP-78' })
   })
 
   it('shows the first per-field message of a refusal', () => {
-    expect(readStoreAnswer('upd', 422, { fields: { email: 'Enter a valid email.' }, message: 'Check the form.' })).toEqual({ kind: 'refused', message: 'Enter a valid email.' })
-    expect(readStoreAnswer('upd', 400, { message: 'Out of stock.' })).toEqual({ kind: 'refused', message: 'Out of stock.' })
+    expect(readStoreAnswer(422, { fields: { email: 'Enter a valid email.' }, message: 'Check the form.' })).toEqual({ kind: 'refused', message: 'Enter a valid email.' })
+    expect(readStoreAnswer(400, { message: 'Out of stock.' })).toEqual({ kind: 'refused', message: 'Out of stock.' })
   })
 
   const customer = { name: 'Jane Doe', phone: '(405) 555-0134', email: 'jane@example.com', address: { line1: '12 Main St', city: 'Austin', region: 'TX', postalCode: '78701' } }
@@ -294,54 +294,27 @@ describe('UPD orders and their card payment', () => {
   })
 })
 
-describe('Peptides CR payment page and consent', () => {
-  it('finds where the payment page forwards, only when it is ChargX\'s form', async () => {
-    const to = (location: string) => routes({ 'https://catalog.peptidescostarica.net/': () => new Response(null, { status: 302, headers: { location } }) }).fetchFn
-    expect(await findChargxForward(to(FORM), 'https://catalog.peptidescostarica.net/pay-card/1')).toBe(FORM)
-    expect(await findChargxForward(to('https://elsewhere.example/x'), 'https://catalog.peptidescostarica.net/pay-card/1')).toBeUndefined()
-    const page = routes({ 'https://catalog.peptidescostarica.net/': () => new Response('<html>', { status: 200 }) })
-    expect(await findChargxForward(page.fetchFn, 'https://catalog.peptidescostarica.net/pay-card/1')).toBeUndefined()
+describe('the payment page forward', () => {
+  it("finds where a store's payment page forwards, only when it is ChargX's form", async () => {
+    const to = (location: string) => routes({ 'https://www.usapeptidedepot.com/': () => new Response(null, { status: 302, headers: { location } }) }).fetchFn
+    expect(await findChargxForward(to(FORM), 'https://www.usapeptidedepot.com/pay/1')).toBe(FORM)
+    expect(await findChargxForward(to('https://elsewhere.example/x'), 'https://www.usapeptidedepot.com/pay/1')).toBeUndefined()
+    const page = routes({ 'https://www.usapeptidedepot.com/': () => new Response('<html>', { status: 200 }) })
+    expect(await findChargxForward(page.fetchFn, 'https://www.usapeptidedepot.com/pay/1')).toBeUndefined()
     expect(page.calls[0]?.method).toBe('GET')
-  })
-
-  const SITE = 'https://app.example.com'
-  const post = (body: unknown) =>
-    new Request(`${SITE}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: SITE }, body: JSON.stringify(body) })
-  const order = () => Response.json({ ok: true, orderNumber: 'PTR-5', status: 'Pending - WhatsApp' })
-
-  it('files the customer with the CRM, signed, only when they ticked the box', async () => {
-    const ticked = routes({ 'https://catalog.peptidescostarica.net/api/partner/orders': order, 'https://catalog.peptidescostarica.net/api/partner/customers': () => Response.json({ ok: true }) })
-    await handleOrderRequest(post(pcrInput({ paymentMethod: 'whatsapp', consent: { marketing: true } })), 'pcr', PCR_ENV, 'staging', ticked.fetchFn)
-    const posted = ticked.calls.find((c) => c.url.endsWith('/customers'))!
-    expect(JSON.parse(posted.body!)).toEqual({
-      contact_method: 'whatsapp',
-      contact_value: '+50688887777',
-      name: 'María Rodríguez',
-      email: 'maria@example.com',
-      language: 'es',
-      marketing_consent: true,
-      whatsapp_consent: true,
-      source: 'peptides-cr-app',
-    })
-    expect(posted.headers?.['X-Partner-Signature']).toBe(createHmac('sha256', 'test-secret-not-real').update(posted.body!).digest('hex'))
-
-    const unticked = routes({ 'https://catalog.peptidescostarica.net/api/partner/orders': order })
-    await handleOrderRequest(post(pcrInput({ paymentMethod: 'whatsapp' })), 'pcr', PCR_ENV, 'staging', unticked.fetchFn)
-    expect(unticked.calls.some((c) => c.url.endsWith('/customers'))).toBe(false)
   })
 })
 
 describe('checkoutSettings', () => {
-  it('takes orders on staging and locally, never in a PR preview', () => {
+  it('takes orders everywhere but a PR preview, needing no key of ours', () => {
     for (const brand of ['pcr', 'upd'] as const) {
-      const env = brand === 'pcr' ? PCR_ENV : UPD_ENV
-      expect(checkoutSettings(brand, env, 'staging').ok).toBe(true)
-      expect(checkoutSettings(brand, env, 'development').ok).toBe(true)
-      expect(checkoutSettings(brand, env, 'preview')).toEqual({ ok: false, reason: 'no orders in preview' })
+      for (const environment of ['production', 'staging', 'development'] as const) expect(checkoutSettings(brand, {}, environment).ok).toBe(true)
+      expect(checkoutSettings(brand, {}, 'preview')).toEqual({ ok: false, reason: 'no orders in preview' })
     }
+    expect(checkoutSettings('pcr', {}, 'production')).toEqual({ ok: true, brand: 'pcr', environment: 'production' })
   })
 
-  it("in production takes UPD's live orders through UPD's own card route, and no Peptides CR orders yet", () => {
+  it("in production takes UPD's card payments through UPD's own card route, never the sandbox key", () => {
     // A sandbox ChargX key left under Production is never used there.
     expect(checkoutSettings('upd', { ...UPD_ENV, CHARGX_PUBLISHABLE_KEY: 'pk-test-not-real' }, 'production')).toEqual({
       ok: true,
@@ -349,23 +322,14 @@ describe('checkoutSettings', () => {
       environment: 'production',
       cardRoute: 'store',
     })
-    expect(checkoutSettings('upd', {}, 'production')).toMatchObject({ ok: true, cardRoute: 'store' })
-    expect(checkoutSettings('pcr', PCR_ENV, 'production')).toEqual({ ok: false, reason: 'Peptides CR orders are not open in production yet' })
-    expect(checkoutSettings('pcr', { ...PCR_ENV, PCR_PARTNER_KEY: 'pk_live_test-not-real' }, 'production').ok).toBe(false)
+    expect(checkoutSettings('upd', { CHARGX_PUBLISHABLE_KEY: 'pk-test-not-real' }, 'staging')).toMatchObject({ ok: true, cardRoute: 'chargx', chargxKey: 'pk-test-not-real' })
   })
 
-  it('needs both PCR keys, and refuses a partner key that is not a sandbox key, without showing it', () => {
-    expect(checkoutSettings('pcr', {}, 'staging').ok).toBe(false)
-    const live = checkoutSettings('pcr', { ...PCR_ENV, PCR_PARTNER_KEY: 'pk_live_test-not-real' }, 'staging')
-    expect(live).toEqual({ ok: false, reason: 'PCR_PARTNER_KEY is not a sandbox key' })
-    expect(JSON.stringify(live)).not.toContain('pk_live_test')
-  })
-
-  it('ignores the old switches: only the environment decides', () => {
-    const old = { STORE_CHECKOUT: 'sandbox', UPD_LIVE_ORDERS_OK: 'true', UPD_CARD_PAYMENT: 'store' }
+  it('ignores the old switches and keys: only the environment decides', () => {
+    const old = { STORE_CHECKOUT: 'sandbox', UPD_LIVE_ORDERS_OK: 'true', UPD_CARD_PAYMENT: 'store', PCR_PARTNER_KEY: 'pk_live_x' }
     expect(checkoutSettings('upd', old, 'production')).toMatchObject({ ok: true, cardRoute: 'store' })
     expect(checkoutSettings('upd', old, 'staging')).toMatchObject({ ok: true, cardRoute: 'chargx' })
-    expect(checkoutSettings('pcr', { ...PCR_ENV, ...old }, 'production').ok).toBe(false)
+    expect(checkoutSettings('pcr', old, 'staging')).toEqual({ ok: true, brand: 'pcr', environment: 'staging' })
   })
 })
 
@@ -373,6 +337,7 @@ describe('parseCheckoutRequest', () => {
   it('accepts a good order and merges repeated lines', () => {
     const parsed = parseCheckoutRequest(pcrInput({ items: [{ ref: PCR_ID, qty: 2 }, { ref: PCR_ID, qty: 3 }] }), 'pcr')
     expect(parsed.ok && parsed.request.items).toEqual([{ ref: PCR_ID, qty: 5 }])
+    expect(parsed.ok && parsed.request.idNumber).toBe('123456789')
   })
 
   it('names the field that is wrong', () => {
@@ -386,12 +351,22 @@ describe('parseCheckoutRequest', () => {
     expect(fieldOf(pcrInput({ items: [{ ref: '../admin', qty: 1 }] }))).toBe('items')
     expect(fieldOf(pcrInput({ researchUseAck: false }))).toBe('researchUseAck')
     expect(fieldOf(updInput({ paymentMethod: 'whatsapp' }), 'upd')).toBe('paymentMethod')
+    expect(fieldOf(updInput({ paymentMethod: 'sinpe' }), 'upd')).toBe('paymentMethod')
+    expect(fieldOf(pcrInput({ paymentMethod: 'cash' }))).toBe('paymentMethod')
+    expect(fieldOf(pcrInput({ idNumber: '12' }))).toBe('idNumber')
+    expect(fieldOf(pcrInput({ idNumber: undefined }))).toBe('idNumber')
     const customer = pcrInput().customer
     expect(fieldOf(pcrInput({ customer: { ...customer, phone: '8888 7777' } }))).toBe('phone')
     expect(fieldOf(pcrInput({ customer: { ...customer, email: 'not-an-email' } }))).toBe('email')
     expect(fieldOf(pcrInput({ customer: { ...customer, address: { city: 'X' } } }))).toBe('line1')
     const upd = updInput().customer
     expect(fieldOf(updInput({ customer: { ...upd, address: { ...upd.address, postalCode: '7870' } } }), 'upd')).toBe('postalCode')
+  })
+
+  it("takes every way PCR is paid, and UPD's card only; UPD needs no ID number", () => {
+    for (const method of ['card', 'sinpe', 'bank_transfer', 'whatsapp']) expect(parseCheckoutRequest(pcrInput({ paymentMethod: method }), 'pcr').ok).toBe(true)
+    const upd = parseCheckoutRequest(updInput(), 'upd')
+    expect(upd.ok && upd.request.idNumber).toBeUndefined()
   })
 
   it('caps a line at 100 even when it arrives split', () => {
@@ -406,34 +381,11 @@ describe('parseCheckoutRequest', () => {
   })
 })
 
-describe('buildStoreRequest', () => {
-  it('builds PCR\'s order, signed over the exact body sent, with no prices', () => {
-    const settings = checkoutSettings('pcr', PCR_ENV, 'staging')
-    const parsed = parseCheckoutRequest(pcrInput(), 'pcr')
-    if (!settings.ok || !parsed.ok) throw new Error('setup')
-    const req = buildStoreRequest(settings, parsed.request)
-    expect(req.url).toBe('https://catalog.peptidescostarica.net/api/partner/orders')
-    expect(JSON.parse(req.body)).toEqual({
-      customer: {
-        name: 'María Rodríguez',
-        phone: '+506 8888 7777',
-        email: 'maria@example.com',
-        shipping_address: 'Barrio Escalante, Casa 14, San José, San José',
-      },
-      items: [{ product_id: PCR_ID, qty: 2 }],
-      payment_method: 'card',
-      language: 'es',
-    })
-    expect(req.headers['X-Partner-Key']).toBe(PCR_ENV.PCR_PARTNER_KEY)
-    expect(req.headers['X-Partner-Signature']).toBe(createHmac('sha256', PCR_ENV.PCR_SIGNING_SECRET).update(req.body).digest('hex'))
-    expect(req.body).not.toMatch(/price|total/i)
-  })
-
-  it('builds UPD\'s order with the research-use confirmation and no key', () => {
-    const settings = checkoutSettings('upd', UPD_ENV, 'staging')
+describe('buildStoreRequest (UPD)', () => {
+  it("builds UPD's order with the research-use confirmation and no key", () => {
     const parsed = parseCheckoutRequest(updInput(), 'upd')
-    if (!settings.ok || !parsed.ok) throw new Error('setup')
-    const req = buildStoreRequest(settings, parsed.request, undefined, new Date('2026-11-18T15:00:00Z'))
+    if (!parsed.ok) throw new Error('setup')
+    const req = buildStoreRequest(parsed.request, undefined, new Date('2026-11-18T15:00:00Z'))
     const touch = { source: 'app', medium: 'app', landing: '/app', at: '2026-11-18T15:00:00.000Z' }
     expect(req.url).toBe('https://www.usapeptidedepot.com/api/orders')
     expect(JSON.parse(req.body)).toEqual({
@@ -457,39 +409,37 @@ describe('buildStoreRequest', () => {
     expect(Object.keys(req.headers)).toEqual(['Content-Type', 'Accept'])
   })
 
-  it('sends UPD the referral code, and redeem only with the customer\'s token', () => {
-    const settings = checkoutSettings('upd', UPD_ENV, 'staging')
+  it("sends UPD the referral code, and redeem only with the customer's token", () => {
     const parsed = parseCheckoutRequest(updInput({ ref: 'JANE20', redeem: { points: 300, creditUsd: 5.005, rewards: ['free_delivery', 'free_delivery'] } }), 'upd')
-    if (!settings.ok || !parsed.ok) throw new Error('setup')
-    expect(JSON.parse(buildStoreRequest(settings, parsed.request, 'aaa.bbb.ccc').body)).toMatchObject({
+    if (!parsed.ok) throw new Error('setup')
+    expect(JSON.parse(buildStoreRequest(parsed.request, 'aaa.bbb.ccc').body)).toMatchObject({
       ref: 'JANE20',
       redeem: { points: 300, creditUsd: 5.01, rewards: ['free_delivery'] },
     })
-    expect(JSON.parse(buildStoreRequest(settings, parsed.request).body)).not.toHaveProperty('redeem')
+    expect(JSON.parse(buildStoreRequest(parsed.request).body)).not.toHaveProperty('redeem')
   })
 
-  it('refuses a malformed redeem or ref, and either for PCR', () => {
+  it('refuses a malformed redeem or ref; takes both for PCR too', () => {
     expect(parseCheckoutRequest(updInput({ redeem: { points: 1.5 } }), 'upd')).toEqual({ ok: false, field: 'redeem' })
     expect(parseCheckoutRequest(updInput({ redeem: { creditUsd: -1 } }), 'upd')).toEqual({ ok: false, field: 'redeem' })
     expect(parseCheckoutRequest(updInput({ redeem: { rewards: ['Free Delivery!'] } }), 'upd')).toEqual({ ok: false, field: 'redeem' })
     expect(parseCheckoutRequest(updInput({ redeem: 'all' }), 'upd')).toEqual({ ok: false, field: 'redeem' })
     expect(parseCheckoutRequest(updInput({ ref: 'x' }), 'upd')).toEqual({ ok: false, field: 'ref' })
-    expect(parseCheckoutRequest(pcrInput({ redeem: { points: 300 } }), 'pcr')).toEqual({ ok: false, field: 'redeem' })
-    expect(parseCheckoutRequest(pcrInput({ ref: 'JANE20' }), 'pcr')).toEqual({ ok: false, field: 'ref' })
+    const pcr = parseCheckoutRequest(pcrInput({ redeem: { creditUsd: 10, rewards: ['free_delivery'] }, ref: 'ABCD2345' }), 'pcr')
+    expect(pcr.ok && pcr.request).toMatchObject({ redeem: { creditUsd: 10, rewards: ['free_delivery'] }, ref: 'ABCD2345' })
     const empty = parseCheckoutRequest(updInput({ redeem: { points: 0, rewards: [] } }), 'upd')
     expect(empty.ok && empty.request.redeem).toBeUndefined()
   })
 
-  it('passes a UPD promo code and the signed-in customer\'s token on to UPD', () => {
-    const settings = checkoutSettings('upd', UPD_ENV, 'staging')
+  it("passes a UPD promo code and the signed-in customer's token on to UPD", () => {
     const parsed = parseCheckoutRequest(updInput({ promoCode: 'SAVE10' }), 'upd')
-    if (!settings.ok || !parsed.ok) throw new Error('setup')
-    const req = buildStoreRequest(settings, parsed.request, 'aaa.bbb.ccc')
+    if (!parsed.ok) throw new Error('setup')
+    const req = buildStoreRequest(parsed.request, 'aaa.bbb.ccc')
     expect(JSON.parse(req.body)).toMatchObject({ promoCode: 'SAVE10' })
     expect(req.headers.Authorization).toBe('Bearer aaa.bbb.ccc')
   })
 
-  it('refuses a promo code that isn\'t one, and any promo code for PCR', () => {
+  it("refuses a promo code that isn't one, and any promo code for PCR", () => {
     expect(parseCheckoutRequest(updInput({ promoCode: 'two words' }), 'upd')).toEqual({ ok: false, field: 'promoCode' })
     expect(parseCheckoutRequest(updInput({ promoCode: 42 }), 'upd')).toEqual({ ok: false, field: 'promoCode' })
     expect(parseCheckoutRequest(pcrInput({ promoCode: 'SAVE10' }), 'pcr')).toEqual({ ok: false, field: 'promoCode' })
@@ -506,18 +456,14 @@ describe('buildStoreRequest', () => {
     expect(customerToken(null)).toBeUndefined()
   })
 
-  it('sends the applied balance under the assumed field name, and consent only when ticked', () => {
-    const upd = checkoutSettings('upd', UPD_ENV, 'staging')
-    const pcr = checkoutSettings('pcr', PCR_ENV, 'staging')
+  it('sends the test balance under the assumed field name, and consent only when ticked', () => {
     const u = parseCheckoutRequest(updInput({ discountUsd: 12.345, consent: { sms: true, call: 'yes' } }), 'upd')
-    const p = parseCheckoutRequest(pcrInput({ discountUsd: 20 }), 'pcr')
-    if (!upd.ok || !pcr.ok || !u.ok || !p.ok) throw new Error('setup')
-    expect(JSON.parse(buildStoreRequest(upd, u.request).body)).toMatchObject({ discountUsd: 12.35, smsConsent: true, callConsent: false })
-    expect(JSON.parse(buildStoreRequest(pcr, p.request).body)).toMatchObject({ discount_usd: 20 })
+    if (!u.ok) throw new Error('setup')
+    expect(JSON.parse(buildStoreRequest(u.request).body)).toMatchObject({ discountUsd: 12.35, smsConsent: true, callConsent: false })
     // No balance applied: no discount field at all.
     const none = parseCheckoutRequest(updInput(), 'upd')
     if (!none.ok) throw new Error('setup')
-    expect(JSON.parse(buildStoreRequest(upd, none.request).body)).not.toHaveProperty('discountUsd')
+    expect(JSON.parse(buildStoreRequest(none.request).body)).not.toHaveProperty('discountUsd')
   })
 
   it('refuses a discount that is negative, not a number, or absurd', () => {
@@ -527,48 +473,23 @@ describe('buildStoreRequest', () => {
   })
 })
 
-describe('readStoreAnswer', () => {
-  it('reads PCR\'s placed order, totals and payment link', () => {
-    expect(
-      readStoreAnswer('pcr', 200, {
-        ok: true,
-        orderNumber: 'PTR-1042',
-        status: 'Pending - Card',
-        totals: { currency: 'USD', goods: 300, discount: 0, shipping: 0, total: 300 },
-        paymentUrl: 'https://catalog.peptidescostarica.net/pay-card/abc',
-      }),
-    ).toEqual({
-      kind: 'placed',
-      orderNumber: 'PTR-1042',
-      status: 'Pending - Card',
-      totals: { currency: 'USD', goods: 300, discount: 0, shipping: 0, total: 300 },
-      paymentUrl: 'https://catalog.peptidescostarica.net/pay-card/abc',
-    })
-  })
-
-  it('passes PCR\'s refusal message through for the customer to read', () => {
-    expect(readStoreAnswer('pcr', 200, { ok: false, error: 'Ese producto está agotado.' })).toEqual({
-      kind: 'refused',
-      message: 'Ese producto está agotado.',
-    })
-  })
-
-  it('reads UPD\'s order, takes a payment link on it (assumed), and drops a $0 total', () => {
-    const answer = readStoreAnswer('upd', 201, {
+describe('readStoreAnswer (UPD)', () => {
+  it("reads UPD's order, takes a payment link on it (assumed), and drops a $0 total", () => {
+    const answer = readStoreAnswer(201, {
       order: { orderNumber: 'USP-77', status: 'pending', subtotal: 0, shippingTotal: 0, grandTotal: 0, paymentUrl: 'https://pay.chargx.io/c/1' },
     })
     expect(answer).toEqual({ kind: 'placed', orderNumber: 'USP-77', status: 'pending', paymentUrl: 'https://pay.chargx.io/c/1' })
   })
 
   it('treats anything unclear as unconfirmed, never as failed', () => {
-    expect(readStoreAnswer('upd', 500, { error: 'boom' })).toEqual({ kind: 'unconfirmed' })
-    expect(readStoreAnswer('pcr', 200, { ok: true })).toEqual({ kind: 'unconfirmed' })
-    expect(readStoreAnswer('pcr', 200, null)).toEqual({ kind: 'unconfirmed' })
+    expect(readStoreAnswer(500, { error: 'boom' })).toEqual({ kind: 'unconfirmed' })
+    expect(readStoreAnswer(200, { ok: true })).toEqual({ kind: 'unconfirmed' })
+    expect(readStoreAnswer(200, null)).toEqual({ kind: 'unconfirmed' })
   })
 })
 
 describe('isAllowedPaymentUrl', () => {
-  it('allows only https links on the store\'s own hosts or ChargX', () => {
+  it("allows only https links on the store's own hosts or ChargX", () => {
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/pay-card/x', 'pcr')).toBe(true)
     expect(isAllowedPaymentUrl('https://checkout.chargx.io/x', 'upd')).toBe(true)
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/x', 'upd')).toBe(false)
@@ -581,7 +502,7 @@ describe('isAllowedPaymentUrl', () => {
 
 describe('handleOrderRequest', () => {
   const SITE = 'https://app.example.com'
-  const post = (body: unknown, headers: Record<string, string> = {}) =>
+  const post = (body: unknown, headers: Record<string, string> = { Authorization: 'Bearer aaa.bbb.ccc' }) =>
     new Request(`${SITE}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: SITE, ...headers },
@@ -598,29 +519,13 @@ describe('handleOrderRequest', () => {
     return { calls, fetchFn }
   }
 
-  it('places the order and returns the payment link', async () => {
-    const store = fakeStore(() =>
-      Response.json({ ok: true, orderNumber: 'PTR-1', status: 'Pending - Card', paymentUrl: 'https://catalog.peptidescostarica.net/pay-card/1' }),
-    )
-    const res = await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'staging', store.fetchFn)
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({
-      ok: true,
-      orderNumber: 'PTR-1',
-      status: 'Pending - Card',
-      paymentUrl: 'https://catalog.peptidescostarica.net/pay-card/1',
-    })
-    // The order, then a look at where the payment page forwards (it doesn't here, so no in-app form).
-    expect(store.calls).toHaveLength(2)
-    expect(store.calls[1]?.url).toBe('https://catalog.peptidescostarica.net/pay-card/1')
-  })
-
-  it('sends nothing to the store when checkout is off, the key is live, or the request is bad', async () => {
+  it('sends nothing to the store from a PR preview, without a sign-in, or with a bad request', async () => {
     const store = fakeStore(() => Response.json({}))
-    expect((await handleOrderRequest(post(pcrInput()), 'pcr', {}, 'staging', store.fetchFn)).status).toBe(503)
-    expect((await handleOrderRequest(post(pcrInput()), 'pcr', { ...PCR_ENV, PCR_PARTNER_KEY: 'pk_live_x' }, 'staging', store.fetchFn)).status).toBe(503)
-    expect((await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'production', store.fetchFn)).status).toBe(503)
-    expect((await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'preview', store.fetchFn)).status).toBe(503)
+    for (const brand of ['pcr', 'upd'] as const) {
+      const input = brand === 'pcr' ? pcrInput() : updInput()
+      expect((await handleOrderRequest(post(input), brand, {}, 'preview', store.fetchFn)).status).toBe(503)
+      expect((await handleOrderRequest(post(input, {}), brand, {}, 'staging', store.fetchFn)).status).toBe(401)
+    }
     expect((await handleOrderRequest(post(pcrInput({ researchUseAck: false })), 'pcr', PCR_ENV, 'staging', store.fetchFn)).status).toBe(400)
     expect((await handleOrderRequest(post('{not json'), 'pcr', PCR_ENV, 'staging', store.fetchFn)).status).toBe(400)
     expect(store.calls).toHaveLength(0)
@@ -638,15 +543,23 @@ describe('handleOrderRequest', () => {
     const timeout = fakeStore(() => {
       throw new DOMException('timed out', 'TimeoutError')
     })
-    const res = await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'staging', timeout.fetchFn)
+    const res = await handleOrderRequest(post(updInput()), 'upd', UPD_ENV, 'staging', timeout.fetchFn)
     expect(res.status).toBe(502)
     expect(await res.json()).toEqual({ ok: false, error: 'unconfirmed' })
   })
 
-  it('returns the store\'s refusal message', async () => {
-    const store = fakeStore(() => Response.json({ ok: false, error: 'Producto agotado.' }, { status: 400 }))
-    const res = await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'staging', store.fetchFn)
+  it("returns the store's refusal message", async () => {
+    const store = fakeStore(() => Response.json({ error: 'bad_request', message: 'Out of stock.' }, { status: 400 }))
+    const res = await handleOrderRequest(post(updInput()), 'upd', UPD_ENV, 'staging', store.fetchFn)
     expect(res.status).toBe(422)
-    expect(await res.json()).toEqual({ ok: false, error: 'refused', message: 'Producto agotado.' })
+    expect(await res.json()).toEqual({ ok: false, error: 'refused', message: 'Out of stock.' })
+  })
+
+  it('says the payment is tracked only for a card payment on a site with its webhook set up', async () => {
+    const order = () => fakeStore(() => Response.json({ data: { order: { orderNumber: 'USP-40', grandTotal: 50, paymentUrl: 'https://pay.chargx.io/c/1' } } }))
+    const tracked = (await (await handleOrderRequest(post(updInput()), 'upd', { CHARGX_WEBHOOK_SECRET: 'whsec-test' }, 'staging', order().fetchFn)).json()) as Record<string, unknown>
+    expect(tracked.paymentTracked).toBe(true)
+    const untracked = (await (await handleOrderRequest(post(updInput()), 'upd', {}, 'staging', order().fetchFn)).json()) as Record<string, unknown>
+    expect(untracked).not.toHaveProperty('paymentTracked')
   })
 })

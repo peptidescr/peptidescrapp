@@ -1,12 +1,13 @@
 /**
- * GET /api/rewards — the signed-in USA Peptide Depot customer's rewards
- * (points, credit, tier, referrals, fixed rewards, history and every rule),
- * read from UPD's `GET /api/customer/rewards` with the customer's own Supabase
- * token, as UPD's developer documented it (19 November 2026).
+ * GET /api/rewards — the signed-in customer's rewards (points, credit, tier,
+ * referrals, fixed rewards, history and every rule), read from the store's
+ * `GET /api/customer/rewards` with the customer's own Supabase token: UPD's
+ * (its developer, 19 November 2026) or Peptides CR's (same shape, 27 November).
  *
  * Why through here: UPD's server doesn't allow calls from other sites (its
  * preflight answers without Access-Control-Allow-Origin), so the browser can't
- * ask it directly. This passes the token on and the answer back, nothing else.
+ * ask it directly; PCR's goes the same way for one code path. This passes the
+ * token on and the answer back, nothing else.
  * Reading rewards changes nothing on UPD's side, so it isn't behind the checkout
  * switches; it needs a token, which only a signed-in customer has.
  *
@@ -18,6 +19,7 @@ import type { CatalogueBrand, FetchLike } from './catalogue.ts'
 import { customerToken } from './checkout.ts'
 
 export const UPD_REWARDS_URL = 'https://www.usapeptidedepot.com/api/customer/rewards'
+export const PCR_REWARDS_URL = 'https://catalog.peptidescostarica.net/api/customer/rewards'
 const TIMEOUT_MS = 10_000
 const MAX_ANSWER_CHARS = 200_000
 
@@ -48,26 +50,24 @@ function reply(body: unknown, status: number): Response {
 
 export async function handleRewardsRequest(req: Request, brand: CatalogueBrand, fetchFn: FetchLike): Promise<Response> {
   if (req.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET' } })
-  // Only UPD has store accounts.
-  if (brand !== 'upd') return reply({ error: 'no-accounts' }, 404)
   const token = customerToken(req.headers.get('authorization'))
   if (!token) return reply({ error: 'unauthorized' }, 401)
 
   let response: Response
   try {
-    response = await fetchFn(UPD_REWARDS_URL, {
+    response = await fetchFn(brand === 'pcr' ? PCR_REWARDS_URL : UPD_REWARDS_URL, {
       method: 'GET',
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch (err) {
-    console.error('rewards: upd request failed:', err instanceof Error ? err.name : 'error')
+    console.error(`rewards: ${brand} request failed:`, err instanceof Error ? err.name : 'error')
     return reply({ error: 'unreachable' }, 502)
   }
   // A token UPD doesn't accept (expired or signed out elsewhere): the app refreshes the session and asks again.
   if (response.status === 401) return reply({ error: 'unauthorized' }, 401)
   if (!response.ok) {
-    console.error(`rewards: upd answered ${response.status}`)
+    console.error(`rewards: ${brand} answered ${response.status}`)
     return reply({ error: 'unavailable' }, 502)
   }
   const text = await response.text()
@@ -78,12 +78,12 @@ export async function handleRewardsRequest(req: Request, brand: CatalogueBrand, 
     body = null
   }
   if (!isRecord(body)) {
-    console.error('rewards: upd answered something that is not a JSON object')
+    console.error(`rewards: ${brand} answered something that is not a JSON object`)
     return reply({ error: 'unavailable' }, 502)
   }
   if (!loggedShape) {
     loggedShape = true
-    console.log(`rewards: upd answer fields: ${fieldNames(body).join(', ')}`)
+    console.log(`rewards: ${brand} answer fields: ${fieldNames(body).join(', ')}`)
   }
   return reply(body, 200)
 }

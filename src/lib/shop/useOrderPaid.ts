@@ -16,10 +16,10 @@ export function paidUsd(order: PlacedOrder): number | undefined {
 /**
  * How an order's payment should be checked now: 'poll' (every few seconds, the first 30 minutes), 'once' (a single
  * question when the app opens or comes back, up to 7 days), or null (paid, not a card order with a payment link,
- * or too old).
+ * one this site can't hear about, or too old).
  */
 export function paidCheck(order: PlacedOrder | null, now: number): 'poll' | 'once' | null {
-  if (!order || order.paid || order.paymentMethod !== 'card' || !(order.paymentUrl || order.embedUrl)) return null
+  if (!order || order.paid || order.untracked || order.paymentMethod !== 'card' || !(order.paymentUrl || order.embedUrl)) return null
   const age = now - Date.parse(order.placedAt)
   if (Number.isNaN(age)) return null
   if (age <= POLL_WINDOW_MS) return 'poll'

@@ -103,11 +103,14 @@ export interface BrandConfig {
    * deploy previews all point search engines at the one real address.
    */
   siteUrl: string
-  /** The brand's store, which publishes the app (structured data, share tags, contact card). */
-  store: { name: string; url: string }
+  /**
+   * The brand's store, which publishes the app (structured data, share tags, contact card). `apiUrl`: where its
+   * customer account API answers the browser (creating an account, a password reset).
+   */
+  store: { name: string; url: string; apiUrl: string }
 }
 
-const PCR_STORE = { name: 'Peptides Costa Rica', url: 'https://peptidescostarica.net' }
+const PCR_STORE = { name: 'Peptides Costa Rica', url: 'https://peptidescostarica.net', apiUrl: 'https://catalog.peptidescostarica.net' }
 // Spanish (PCR's default locale — see the class comment above). Uses the
 // same product-name phrasing as the description below ("Registro de
 // Péptidos", "Calculadora de Reconstitución", "de investigación") so the
@@ -138,7 +141,7 @@ export const PCR_BRAND: BrandConfig = {
   store: PCR_STORE,
 }
 
-const UPD_STORE = { name: 'USA Peptide Depot', url: 'https://www.usapeptidedepot.com' }
+const UPD_STORE = { name: 'USA Peptide Depot', url: 'https://www.usapeptidedepot.com', apiUrl: 'https://www.usapeptidedepot.com' }
 const UPD_HEADLINE = 'Research Peptide Tracker & Reconstitution Calculator'
 
 export const UPD_BRAND: BrandConfig = {

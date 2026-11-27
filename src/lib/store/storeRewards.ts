@@ -205,11 +205,12 @@ function readHistory(raw: Rec[]): HistoryEntry[] {
 }
 
 /**
- * UPD's rewards answer (`{ data: {...} }`) as a StoreAccount. 'not-set-up' when UPD says rewards aren't configured
- * yet; null when it can't be read (no balance, or no core rules).
+ * The store's rewards answer as a StoreAccount: UPD's comes as `{ data: {...} }`; Peptides CR's has the same fields
+ * and is read bare too. 'not-set-up' when the store says rewards aren't configured yet; null when it can't be read
+ * (no balance, or no core rules).
  */
 export function readRewards(body: unknown, customer?: StoreCustomer | null): StoreAccount | 'not-set-up' | null {
-  const data = isRecord(body) && isRecord(body.data) ? body.data : undefined
+  const data = isRecord(body) ? (isRecord(body.data) ? body.data : 'points' in body || 'configured' in body ? body : undefined) : undefined
   if (!data) return null
   if (data.configured === false) return 'not-set-up'
   const rules = readRules(data.rules)

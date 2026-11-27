@@ -85,8 +85,6 @@ export type FetchLike = (
 /** Peptides CR's own product list, in UPD's format plus vial sizes (its developer, 21 November 2026). */
 const PCR_PRODUCTS_URL = 'https://peptidescostarica.net/api/products/'
 const PCR_PRODUCT_PAGE = 'https://peptidescostarica.net/product/'
-/** Peptides CR's partner API: ids the order API accepts, USD prices, and descriptions in both languages. */
-const PCR_PARTNER_PRODUCTS_URL = 'https://catalog.peptidescostarica.net/api/partner/products'
 /** The bare domain 308-redirects here; asking the final host directly saves a round trip. */
 const UPD_PRODUCTS_URL = 'https://www.usapeptidedepot.com/api/products'
 const UPD_PRODUCT_PAGE = 'https://www.usapeptidedepot.com/product/'
@@ -223,14 +221,15 @@ export function fromUpdProduct(input: unknown): StoreProduct | null {
  * per size, named the way PCR's own site names them ("GLPTZ 10 mg"), so each size becomes one.
  *
  * Prices are in US dollars: PCR's site shows the same prices in colones at one steady rate (₡68,839 for $155,
- * ₡82,162 for $185, November 2026). Browse only: no `orderRef`, since PCR doesn't take app orders yet.
+ * ₡82,162 for $185, November 2026). Each one's `orderRef` is its own slug: the order function
+ * (netlify/lib/pcrOrders.ts) reads this list again to name and price it for PCR's order API.
  * `stock_count` is for the whole product, so it's kept only when there's one size.
  */
 export function fromPcrProduct(input: unknown): StoreProduct[] {
   const listed = readListedProduct(input)
   if (!listed) return []
   const { raw, name, slug } = listed
-  const base: StoreProduct = { name, slug, inStock: raw.in_stock === true, url: `${PCR_PRODUCT_PAGE}${slug}/` }
+  const base: StoreProduct = { name, slug, inStock: raw.in_stock === true, url: `${PCR_PRODUCT_PAGE}${slug}/`, orderRef: slug }
   readSharedFields(base, raw)
   const stock = wholeCount(raw.stock_count)
   const sizes = Array.isArray(raw.sizes) ? raw.sizes.filter(isRecord).slice(0, MAX_SIZES) : []
@@ -244,7 +243,13 @@ export function fromPcrProduct(input: unknown): StoreProduct[] {
     const label = text(size.size, 40)
     const sizeSlug = label ? slugify(label) : ''
     if (!label || !sizeSlug) continue
-    const product: StoreProduct = { ...base, name: `${name} ${label}`, slug: `${slug}-${sizeSlug}`, inStock: base.inStock && size.in_stock !== false }
+    const product: StoreProduct = {
+      ...base,
+      name: `${name} ${label}`,
+      slug: `${slug}-${sizeSlug}`,
+      orderRef: `${slug}-${sizeSlug}`,
+      inStock: base.inStock && size.in_stock !== false,
+    }
     if (sizes.length === 1) readListPrice(product, { ...raw, price: size.price })
     else setPrices(product, 'USD', amount(size.price), undefined)
     if (sizes.length === 1 && stock !== undefined) product.stock = stock
@@ -262,45 +267,6 @@ function slugify(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 120)
-}
-
-/**
- * One Peptides CR partner-API product → StoreProduct. Shape from the partner
- * integration doc (October 2026): id, name, category, inStock, stock, priceUsd,
- * priceCrc, originalPriceUsd, coa, imageUrl, descriptionEn, descriptionEs. Not
- * yet checked against a real response: the endpoint wasn't live when this was
- * written.
- *
- * Prices are taken in USD, the currency PCR's orders are charged in.
- */
-export function fromPcrPartnerProduct(raw: unknown): StoreProduct | null {
-  if (!isRecord(raw)) return null
-  const name = text(raw.name)
-  const id = text(raw.id)
-  if (!name || !id || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return null
-  const slug = slugify(name)
-  if (!slug) return null
-  const product: StoreProduct = { name, slug, id, orderRef: id, inStock: raw.inStock === true }
-  const category = text(raw.category)
-  if (category) product.category = category
-  setPrices(product, 'USD', amount(raw.priceUsd), amount(raw.originalPriceUsd))
-  // Colones too, shown under the dollar price (the charge is in dollars).
-  const crc = amount(raw.priceCrc)
-  if (product.price && crc !== undefined) product.altPrice = { currency: 'CRC', amount: crc }
-  const imageUrl = httpsUrl(raw.imageUrl)
-  if (imageUrl) {
-    product.imageUrl = imageUrl
-    product.thumbnailUrl = imageUrl
-  }
-  const descriptionEn = text(raw.descriptionEn, MAX_DESCRIPTION)
-  if (descriptionEn) product.descriptionEn = descriptionEn
-  const descriptionEs = text(raw.descriptionEs, MAX_DESCRIPTION)
-  if (descriptionEs) product.descriptionEs = descriptionEs
-  const stock = wholeCount(raw.stock)
-  if (stock !== undefined) product.stock = stock
-  const coaUrl = httpsUrl(raw.coa)
-  if (coaUrl) product.coaUrl = coaUrl
-  return product
 }
 
 async function getJson(
@@ -329,33 +295,6 @@ export async function fetchPcrProducts(fetchFn: FetchLike): Promise<StoreProduct
   return dedupeBySlug(list.flatMap(fromPcrProduct))
 }
 
-/**
- * Peptides CR's partner API, with the partner key (a server secret; see
- * netlify/lib/checkout.ts). The list may come bare or wrapped in
- * `products`/`data`; the doc doesn't show the envelope. Products are kept
- * apart by id, since two can share a name.
- */
-export async function fetchPcrPartnerProducts(fetchFn: FetchLike, partnerKey: string): Promise<StoreProduct[]> {
-  const { body } = await getJson(fetchFn, PCR_PARTNER_PRODUCTS_URL, { 'X-Partner-Key': partnerKey })
-  let list: unknown
-  if (Array.isArray(body)) list = body
-  else if (isRecord(body)) list = body.products ?? (isRecord(body.data) ? body.data.products : body.data)
-  if (!Array.isArray(list)) throw new Error('unexpected partner response')
-  const products: StoreProduct[] = []
-  const ids = new Set<string>()
-  const slugs = new Set<string>()
-  for (const raw of list) {
-    const product = fromPcrPartnerProduct(raw)
-    if (!product?.id || ids.has(product.id)) continue
-    // Two products with one name would share a slug; the id keeps them apart.
-    if (slugs.has(product.slug)) product.slug = `${product.slug}-${product.id.slice(0, 8).toLowerCase()}`
-    ids.add(product.id)
-    slugs.add(product.slug)
-    products.push(product)
-  }
-  return products.slice(0, MAX_PRODUCTS)
-}
-
 /** USA Peptide Depot: its site's own product endpoint, `{ data: { products: [...] } }`. */
 export async function fetchUpdProducts(fetchFn: FetchLike): Promise<StoreProduct[]> {
   const { body } = await getJson(fetchFn, UPD_PRODUCTS_URL)
@@ -370,27 +309,8 @@ export function toCatalogueBrand(value: string | undefined): CatalogueBrand {
 }
 
 export interface CatalogueOptions {
-  /** Peptides CR's partner key, when this site has one: the list then comes from the partner API. */
-  pcrPartnerKey?: string
   /** Whether this site takes orders in the app (checkoutSettings(...).ok). */
   checkout?: boolean
-}
-
-/**
- * Peptides CR: the partner API when there's a key, falling back to the public
- * product list if it fails (browse only, then: those products have no orderRef).
- */
-async function fetchPcr(fetchFn: FetchLike, partnerKey: string | undefined): Promise<StoreProduct[]> {
-  if (partnerKey) {
-    try {
-      const products = await fetchPcrPartnerProducts(fetchFn, partnerKey)
-      if (products.length > 0) return products
-      console.error('catalogue: partner API returned no products; using the public feed')
-    } catch (err) {
-      console.error('catalogue: partner API failed; using the public feed:', err instanceof Error ? err.message : 'error')
-    }
-  }
-  return fetchPcrProducts(fetchFn)
 }
 
 export async function handleCatalogueRequest(
@@ -401,7 +321,7 @@ export async function handleCatalogueRequest(
 ): Promise<Response> {
   let products: StoreProduct[]
   try {
-    products = brand === 'pcr' ? await fetchPcr(fetchFn, options.pcrPartnerKey) : await fetchUpdProducts(fetchFn)
+    products = brand === 'pcr' ? await fetchPcrProducts(fetchFn) : await fetchUpdProducts(fetchFn)
   } catch (err) {
     console.error('catalogue fetch failed', err)
     return new Response('Store unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } })

@@ -2,16 +2,13 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   decodeStoreText,
-  fetchPcrPartnerProducts,
   fetchPcrProducts,
-  fromPcrPartnerProduct,
   fetchUpdProducts,
   fromUpdProduct,
   fromPcrProduct,
   handleCatalogueRequest,
   toCatalogueBrand,
   type CatalogueResponse,
-  type FetchLike,
 } from './catalogue.ts'
 
 // Trimmed from the stores' real responses (UPD October 2026, PCR November 2026).
@@ -35,12 +32,13 @@ const pcrList = (pcrFixture as { data: { products: Record<string, unknown>[] } }
 const pcrRaw = (slug: string) => pcrList.find((p) => p.slug === slug)
 
 describe('fromPcrProduct', () => {
-  it("turns each vial size into one product, named like PCR's own site, priced in USD, browse only", () => {
+  it("turns each vial size into one product, named like PCR's own site, priced in USD, ordered by its slug", () => {
     const sizes = fromPcrProduct(pcrRaw('glptz'))
     expect(sizes.map((p) => p.name)).toEqual(['GLPTZ 10 mg', 'GLPTZ 15 mg', 'GLPTZ 20 mg', 'GLPTZ 30 mg', 'GLPTZ 40 mg', 'GLPTZ 60 mg', 'GLPTZ 120 mg'])
     expect(sizes[0]).toEqual({
       name: 'GLPTZ 10 mg',
       slug: 'glptz-10-mg',
+      orderRef: 'glptz-10-mg',
       inStock: true,
       url: 'https://peptidescostarica.net/product/glptz/',
       category: 'Metabolic & GLP-1 Compounds',
@@ -51,7 +49,7 @@ describe('fromPcrProduct', () => {
     })
     // A size the store marks out of stock; the product's stock count isn't split between sizes.
     expect(sizes[4]).toMatchObject({ name: 'GLPTZ 40 mg', inStock: false, price: { currency: 'USD', amount: 245 } })
-    expect(sizes.some((p) => p.stock !== undefined || p.orderRef !== undefined)).toBe(false)
+    expect(sizes.some((p) => p.stock !== undefined)).toBe(false)
   })
 
   it('keeps the stock count, descriptions and COA for a product with one size', () => {
@@ -64,14 +62,14 @@ describe('fromPcrProduct', () => {
   it("reads a product without sizes like UPD's, and skips hidden, inactive or unsafe ones", () => {
     const base = { name: 'A', slug: 'a', in_stock: true, price: 50, sale_price: 40 }
     expect(fromPcrProduct(base)).toEqual([
-      { name: 'A', slug: 'a', inStock: true, url: 'https://peptidescostarica.net/product/a/', price: { currency: 'USD', amount: 40 }, regularPrice: { currency: 'USD', amount: 50 } },
+      { name: 'A', slug: 'a', orderRef: 'a', inStock: true, url: 'https://peptidescostarica.net/product/a/', price: { currency: 'USD', amount: 40 }, regularPrice: { currency: 'USD', amount: 50 } },
     ])
     expect(fromPcrProduct({ ...base, is_hidden: true })).toEqual([])
     expect(fromPcrProduct({ ...base, is_active: false })).toEqual([])
     expect(fromPcrProduct({ ...base, slug: '../admin' })).toEqual([])
     expect(fromPcrProduct(null)).toEqual([])
     expect(fromPcrProduct({ ...base, sizes: [{ size: '', price: 1 }, { size: '5 mg', price: 1e12 }] })).toEqual([
-      { name: 'A 5 mg', slug: 'a-5-mg', inStock: true, url: 'https://peptidescostarica.net/product/a/' },
+      { name: 'A 5 mg', slug: 'a-5-mg', orderRef: 'a-5-mg', inStock: true, url: 'https://peptidescostarica.net/product/a/' },
     ])
   })
 })
@@ -189,71 +187,12 @@ describe('handleCatalogueRequest', () => {
   })
 })
 
-// The partner API's documented product shape (partner integration doc, October 2026); not yet a real response.
-const partnerProduct = (over: Record<string, unknown> = {}) => ({
-  id: '11111111-2222-4333-8444-555555555555',
-  name: 'Sermorelin 10mg',
-  category: 'Peptides',
-  status: 'In Stock',
-  inStock: true,
-  stock: 4,
-  priceUsd: 150,
-  priceCrc: 75750,
-  originalPriceUsd: null,
-  discount: null,
-  coa: 'https://example.com/coa.pdf',
-  imageUrl: 'https://example.com/sermorelin.png',
-  descriptionEn: 'English text',
-  descriptionEs: 'Texto en español',
-  ...over,
-})
-
-describe('Peptides CR partner products', () => {
-  it('maps the documented shape, priced in USD, ordered by id', () => {
-    expect(fromPcrPartnerProduct(partnerProduct({ originalPriceUsd: 180 }))).toEqual({
-      name: 'Sermorelin 10mg',
-      slug: 'sermorelin-10mg',
-      id: '11111111-2222-4333-8444-555555555555',
-      orderRef: '11111111-2222-4333-8444-555555555555',
-      category: 'Peptides',
-      inStock: true,
-      stock: 4,
-      price: { currency: 'USD', amount: 150 },
-      regularPrice: { currency: 'USD', amount: 180 },
-      altPrice: { currency: 'CRC', amount: 75750 },
-      imageUrl: 'https://example.com/sermorelin.png',
-      thumbnailUrl: 'https://example.com/sermorelin.png',
-      descriptionEn: 'English text',
-      descriptionEs: 'Texto en español',
-      coaUrl: 'https://example.com/coa.pdf',
-    })
-  })
-
-  it('sends the partner key, reads a bare or wrapped list, and keeps same-named products apart', async () => {
-    const seen: (Record<string, string> | undefined)[] = []
-    const twins = [partnerProduct(), partnerProduct({ id: 'aaaaaaaa-0000-0000-0000-000000000000' })]
-    const products = await fetchPcrPartnerProducts(async (_url, init) => {
-      seen.push(init?.headers)
-      return json({ products: twins })
-    }, 'pk_sandbox_test-not-real')
-    expect(seen[0]?.['X-Partner-Key']).toBe('pk_sandbox_test-not-real')
-    expect(products.map((p) => p.slug)).toEqual(['sermorelin-10mg', 'sermorelin-10mg-aaaaaaaa'])
-    expect(await fetchPcrPartnerProducts(async () => json(twins), 'k')).toHaveLength(2)
-  })
-
-  it('falls back to the public list, browse only, when the partner API fails', async () => {
-    const fetchFn: FetchLike = async (url) =>
-      url.startsWith('https://catalog.') ? new Response('Not found', { status: 404 }) : json(pcrFixture)
-    const res = await handleCatalogueRequest('pcr', fetchFn, new Date(), { pcrPartnerKey: 'k', checkout: true })
-    const body = (await res.json()) as CatalogueResponse
-    expect(body.products.length).toBeGreaterThan(0)
-    expect(body.products.every((p) => p.orderRef === undefined)).toBe(true)
-    expect(body.checkout).toBeUndefined()
-  })
-
-  it('says checkout is on only when asked and the products can be ordered', async () => {
-    const partner = await handleCatalogueRequest('pcr', async () => json([partnerProduct()]), new Date(), { pcrPartnerKey: 'k', checkout: true })
-    expect(((await partner.json()) as CatalogueResponse).checkout).toBe(true)
+describe('checkout on the catalogue', () => {
+  it('says checkout is on only when asked and the products can be ordered (both stores by slug)', async () => {
+    const pcr = await handleCatalogueRequest('pcr', async () => json(pcrFixture), new Date(), { checkout: true })
+    const body = (await pcr.json()) as CatalogueResponse
+    expect(body.checkout).toBe(true)
+    expect(body.products.every((p) => p.orderRef === p.slug)).toBe(true)
     const upd = await handleCatalogueRequest('upd', async () => json(updFixture), new Date())
     expect(((await upd.json()) as CatalogueResponse).checkout).toBeUndefined()
   })

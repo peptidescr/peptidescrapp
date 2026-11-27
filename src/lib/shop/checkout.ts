@@ -12,12 +12,15 @@ import type { Locale } from '../units'
 import { readLines, type CartLine } from './cart'
 import type { ShopCurrency } from './catalogue'
 
-export type PaymentMethod = 'card' | 'whatsapp'
+export type PaymentMethod = 'card' | 'sinpe' | 'bank_transfer' | 'whatsapp'
+const METHODS: readonly PaymentMethod[] = ['card', 'sinpe', 'bank_transfer', 'whatsapp']
 
 export interface CheckoutForm {
   name: string
   phone: string
   email: string
+  /** PCR: the customer's ID number (cédula, DIMEX or passport), which the Costa Rican courier needs. */
+  idNumber: string
   line1: string
   line2: string
   city: string
@@ -32,7 +35,7 @@ export interface CheckoutForm {
   callConsent: boolean
 }
 
-export type CheckoutField = 'name' | 'phone' | 'email' | 'line1' | 'city' | 'region' | 'postalCode' | 'paymentMethod' | 'researchUseAck'
+export type CheckoutField = 'name' | 'phone' | 'email' | 'idNumber' | 'line1' | 'city' | 'region' | 'postalCode' | 'paymentMethod' | 'researchUseAck'
 
 export function emptyCheckoutForm(brand: BrandId): CheckoutForm {
   return {
@@ -40,6 +43,7 @@ export function emptyCheckoutForm(brand: BrandId): CheckoutForm {
     // Costa Rica's code to start from; PCR's store needs the number in international form.
     phone: brand === 'pcr' ? '+506 ' : '',
     email: '',
+    idNumber: '',
     line1: '',
     line2: '',
     city: '',
@@ -53,12 +57,23 @@ export function emptyCheckoutForm(brand: BrandId): CheckoutForm {
   }
 }
 
-/** The payment methods each store takes in the app: UPD cards only; PCR also a WhatsApp order. */
+/** The payment methods each store takes in the app: UPD cards only; PCR also SINPE, a bank transfer, or WhatsApp. */
 export function paymentMethodsFor(brand: BrandId): PaymentMethod[] {
-  return brand === 'pcr' ? ['card', 'whatsapp'] : ['card']
+  return brand === 'pcr' ? [...METHODS] : ['card']
+}
+
+/** Methods paid on the store's own page after the order: a card, or (PCR) SINPE or a bank transfer. */
+export function paidOnStorePage(method: PaymentMethod): boolean {
+  return method !== 'whatsapp'
 }
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/
+/** The server's check: 5–20 letters or digits once spaces, dots and dashes are taken out. */
+export const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
+
+export function cleanIdNumber(value: string): string {
+  return value.replace(/[\s.-]/g, '')
+}
 
 /** The first field that needs fixing, in the order the form shows them; null when it can be sent. */
 export function firstInvalidField(form: CheckoutForm, brand: BrandId): CheckoutField | null {
@@ -69,6 +84,7 @@ export function firstInvalidField(form: CheckoutForm, brand: BrandId): CheckoutF
     return 'phone'
   }
   if (!EMAIL.test(form.email.trim())) return 'email'
+  if (brand === 'pcr' && !ID_NUMBER.test(cleanIdNumber(form.idNumber))) return 'idNumber'
   if (!form.line1.trim()) return 'line1'
   if (!form.city.trim()) return 'city'
   if (brand === 'upd') {
@@ -102,8 +118,11 @@ export interface OrderTotals {
 }
 
 export type OrderResult =
-  /** `embedUrl`: ChargX's own payment form, shown inside the app; otherwise `paymentUrl` opens full-screen. */
-  | { kind: 'placed'; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string }
+  /**
+   * `embedUrl`: ChargX's own payment form, shown inside the app; otherwise `paymentUrl` opens full-screen.
+   * `paymentTracked`: the site hears when the payment goes through, so the app can wait for it.
+   */
+  | { kind: 'placed'; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string; paymentTracked?: boolean }
   | { kind: 'invalid'; field?: string }
   /** The store said no; its message is for the customer, shown as it is. */
   | { kind: 'refused'; message?: string }
@@ -174,6 +193,7 @@ export function readOrderResponse(status: number, body: unknown): OrderResult {
     if (paymentUrl) result.paymentUrl = paymentUrl
     const embedUrl = embeddableUrl(body.embedUrl)
     if (embedUrl) result.embedUrl = embedUrl
+    if (body.paymentTracked === true) result.paymentTracked = true
     return result
   }
   const error = isRecord(body) ? body.error : undefined
@@ -208,11 +228,11 @@ export interface OrderExtras {
   discountUsd?: number
   /** A signed-in UPD customer's spending. */
   redeem?: Redeem
-  /** The referral code that brought the customer (UPD's `ref`). */
+  /** The referral code that brought the customer (UPD's `ref`, PCR's `referralCode`). */
   ref?: string
   /** A promo code the customer typed (UPD), already checked with cleanPromoCode. */
   promoCode?: string
-  /** The signed-in store customer's token, so the store links the order to their account (UPD). */
+  /** The signed-in store customer's token, so the store links the order to their account. */
   accessToken?: string | null
 }
 
@@ -237,6 +257,7 @@ export async function placeOrder(
         postalCode: form.postalCode.trim() || undefined,
       },
     },
+    ...(form.idNumber.trim() ? { idNumber: cleanIdNumber(form.idNumber) } : {}),
     paymentMethod: form.paymentMethod,
     language: locale === 'es-CR' ? 'es' : 'en',
     researchUseAck: form.researchUseAck,
@@ -287,6 +308,12 @@ export interface PlacedOrder {
   lines?: CartLine[]
   /** ChargX's form for this order, shown inside the app. */
   embedUrl?: string
+  /** The site can't hear when this order is paid (no webhook there): the app doesn't wait for it; the store emails. */
+  untracked?: boolean
+}
+
+function readMethod(value: unknown): PaymentMethod {
+  return METHODS.includes(value as PaymentMethod) ? (value as PaymentMethod) : 'card'
 }
 
 const ORDER_KEY = 'shop-last-order-v1'
@@ -299,11 +326,12 @@ export function loadPlacedOrder(): PlacedOrder | null {
     return {
       orderNumber: raw.orderNumber,
       placedAt: raw.placedAt,
-      paymentMethod: raw.paymentMethod === 'whatsapp' ? 'whatsapp' : 'card',
+      paymentMethod: readMethod(raw.paymentMethod),
       paymentUrl: httpsUrl(raw.paymentUrl),
       ...(embeddableUrl(raw.embedUrl) ? { embedUrl: embeddableUrl(raw.embedUrl) } : {}),
       totals: readTotals(raw.totals),
       paid: raw.paid === true,
+      ...(raw.untracked === true ? { untracked: true } : {}),
       ...(lines.length > 0 ? { lines } : {}),
     }
   } catch {
@@ -322,24 +350,26 @@ export type SavedCustomer = Omit<CheckoutForm, 'researchUseAck' | 'marketingCons
 
 const CUSTOMER_KEY = 'shop-customer-v1'
 
-const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'line1', 'line2', 'city', 'region', 'postalCode'] as const
+const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'idNumber', 'line1', 'line2', 'city', 'region', 'postalCode'] as const
 
 /** The saved details, only if they would still pass the form's own checks for this store. */
 export function loadSavedCustomer(brand: BrandId): SavedCustomer | null {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(CUSTOMER_KEY) ?? 'null')
     if (!isRecord(raw)) return null
-    const { name, phone, email, line1, line2, city, region, postalCode } = emptyCheckoutForm(brand)
+    const { name, phone, email, idNumber, line1, line2, city, region, postalCode } = emptyCheckoutForm(brand)
+    const method = readMethod(raw.paymentMethod)
     const saved: SavedCustomer = {
       name,
       phone,
       email,
+      idNumber,
       line1,
       line2,
       city,
       region,
       postalCode,
-      paymentMethod: raw.paymentMethod === 'whatsapp' ? 'whatsapp' : 'card',
+      paymentMethod: paymentMethodsFor(brand).includes(method) ? method : 'card',
     }
     for (const key of CUSTOMER_FIELDS) if (typeof raw[key] === 'string') saved[key] = raw[key].slice(0, 200)
     const asForm: CheckoutForm = { ...saved, researchUseAck: true, marketingConsent: false, smsConsent: false, callConsent: false }
@@ -356,6 +386,7 @@ export function saveCustomer(form: CheckoutForm): void {
       name: form.name,
       phone: form.phone,
       email: form.email,
+      idNumber: form.idNumber,
       line1: form.line1,
       line2: form.line2,
       city: form.city,

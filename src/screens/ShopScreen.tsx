@@ -196,7 +196,7 @@ function recentOrder(order: PlacedOrder | null): PlacedOrder | null {
 function LastOrderCard({ order, onOpen }: { order: PlacedOrder; onOpen: () => void }) {
   const { t } = useTranslation()
   const paid = useOrderPaid(order)
-  const waiting = order.paymentMethod === 'card' && order.paymentUrl && !paid
+  const waiting = order.paymentMethod === 'card' && order.paymentUrl && !order.untracked && !paid
   return (
     <button
       type="button"

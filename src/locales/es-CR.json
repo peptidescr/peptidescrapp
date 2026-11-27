@@ -1016,7 +1016,9 @@
     "payWith": "Pagar con",
     "method": {
       "card": "Tarjeta",
-      "whatsapp": "WhatsApp"
+      "whatsapp": "WhatsApp",
+      "sinpe": "SINPE",
+      "bank_transfer": "Transferencia"
     },
     "cardNote": "Vas a pagar en la página de pago segura de {{store}}. Tu tarjeta nunca pasa por esta app.",
     "whatsappNote": "El equipo te escribe por WhatsApp para confirmar el pedido y cómo pagar.",
@@ -1044,7 +1046,8 @@
       "state": "Usá el estado de dos letras, como TX.",
       "zip": "Usá un código ZIP de cinco dígitos.",
       "researchAck": "La tienda necesita esta confirmación para tomar el pedido.",
-      "promo": "Usá solo letras, números y guiones (de 2 a 40)."
+      "promo": "Usá solo letras, números y guiones (de 2 a 40).",
+      "idNumber": "Escribí tu número de identificación: de 5 a 20 letras o números."
     },
     "problem": {
       "refused": "La tienda no pudo tomar este pedido. Revisá el carrito y tus datos e intentá de nuevo.",
@@ -1118,7 +1121,11 @@
     "pointsOnDelivery_other": "Este pedido te debería dar {{count}} puntos cuando se entregue.",
     "signInTitle": "Entrá para pedir",
     "signInSubtitle": "{{store}} recibe pedidos en la app de clientes con sesión iniciada, así tus puntos y tu crédito van con cada pedido.",
-    "signInUnavailable": "Pedir en la app necesita una cuenta de {{store}}, y esta versión de la app todavía no puede iniciar sesión."
+    "signInUnavailable": "Pedir en la app necesita una cuenta de {{store}}, y esta versión de la app todavía no puede iniciar sesión.",
+    "idNumber": "Número de identificación",
+    "idNumberHint": "Tu cédula, DIMEX o pasaporte. El courier lo necesita para entregar.",
+    "bankNote": "Después de hacer el pedido, la página de pago de {{store}} te muestra los datos para pagar.",
+    "bankNext": "Abrí la página de pago para ver los datos. {{store}} confirma tu pedido cuando le llegue el pago."
   },
   "signIn": {
     "email": "Correo",

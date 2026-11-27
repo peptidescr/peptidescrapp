@@ -80,8 +80,13 @@ describe("readRewards (UPD's sample reply, exact field names)", () => {
     expect(readRewards(withData({ rules: { ...data.rules, pointValueUsd: undefined } }))).toBeNull()
     expect(readRewards(withData({ rules: { ...data.rules, tiers: [] } }))).toBeNull()
     expect(readRewards(withData({ points: undefined }))).toBeNull()
-    expect(readRewards(data)).toBeNull()
+    expect(readRewards({ something: 'else' })).toBeNull()
     expect(readRewards(null)).toBeNull()
+  })
+
+  it("reads Peptides CR's answer, the same fields without the `data` wrapper, the same way", () => {
+    expect(readRewards(data)).toEqual(readRewards({ data }))
+    expect(readRewards(data)).not.toBeNull()
   })
 
   it("drops a share link that isn't https, and activity and history it can't read", () => {

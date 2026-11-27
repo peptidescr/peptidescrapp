@@ -93,7 +93,7 @@ function catalogueApi(brand: BrandConfig): Plugin {
         if (!mock || !response.ok) return res.end(Buffer.from(await response.arrayBuffer()))
         // Mock checkout: every product orderable, by whatever id the public feed gives.
         const body = (await response.json()) as CatalogueResponse
-        for (const p of body.products) p.orderRef ??= p.id ?? p.slug
+        for (const p of body.products) p.orderRef ??= p.slug
         body.checkout = true
         res.removeHeader('content-length')
         res.end(JSON.stringify(body))
@@ -101,7 +101,7 @@ function catalogueApi(brand: BrandConfig): Plugin {
     })
     if (!mock) return
     // STORE_CHECKOUT_MOCK=1 only: orders go to a pretend store (netlify/lib/mockStore.ts), never a real one.
-    const store = mockStore(catalogueBrand)
+    const store = mockStore()
     const toRequest = async (req: Connect.IncomingMessage): Promise<Request> => {
       const chunks: Buffer[] = []
       for await (const chunk of req) chunks.push(chunk as Buffer)

@@ -1,28 +1,35 @@
 /**
- * The referral code that brought this visitor (UPD), sent as `ref` with their
- * orders: UPD's developer pays referral credit on app orders and asked for the
- * code with the order (19 November 2026). UPD's website does the same with its
- * own links: `?ref=CODE`, 4–32 letters, digits or dashes, kept 30 days.
+ * The referral code that brought this visitor, sent with their orders: the
+ * stores pay referral credit on app orders and asked for the code with the order
+ * (UPD 19 November 2026, as `ref`; Peptides CR 27 November, as `referralCode`).
  *
- * A referral link that opens the app (https://app.usapeptidedepot.com/?ref=CODE)
- * is read once when the app loads, kept on this phone, and taken out of the
- * address bar.
+ * The link's parameter differs: UPD's website uses `?ref=CODE`; Peptides CR's
+ * invite links open the app as `?invite=CODE` (PCR uses `ref` for ad tracking,
+ * so `?ref=` is left alone there). 4–32 letters, digits or dashes, kept 30 days.
+ *
+ * A referral link that opens the app is read once when the app loads, kept on
+ * this phone, and taken out of the address bar.
  */
-import { BRAND } from '@/brand'
+import { BRAND, type BrandId } from '@/brand'
 
 const KEY = 'store-referral-v1'
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 const CODE = /^[A-Za-z0-9-]{4,32}$/
 
-/** The code in a `?ref=` parameter; undefined when absent or not a code. */
-export function refFromSearch(search: string): string | undefined {
-  const code = new URLSearchParams(search).get('ref')?.trim()
+/** The link parameter that carries a referral code for this brand. */
+export function referralParam(brand: BrandId): string {
+  return brand === 'pcr' ? 'invite' : 'ref'
+}
+
+/** The code in the brand's referral parameter; undefined when absent or not a code. */
+export function refFromSearch(search: string, brand: BrandId = BRAND.id): string | undefined {
+  const code = new URLSearchParams(search).get(referralParam(brand))?.trim()
   return code && CODE.test(code) ? code.toUpperCase() : undefined
 }
 
-/** When the app loads: keeps a `?ref=` code (the newest wins) and tidies the address. UPD only. */
+/** When the app loads: keeps a referral code (the newest wins) and tidies the address. */
 export function captureReferral(location: Location = window.location, now = Date.now()): void {
-  if (BRAND.id !== 'upd' || !BRAND.features.store) return
+  if (!BRAND.features.store) return
   const code = refFromSearch(location.search)
   if (!code) return
   try {
@@ -31,7 +38,7 @@ export function captureReferral(location: Location = window.location, now = Date
     // Storage unavailable: the code is lost, as on the website.
   }
   const url = new URL(location.href)
-  url.searchParams.delete('ref')
+  url.searchParams.delete(referralParam(BRAND.id))
   history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 

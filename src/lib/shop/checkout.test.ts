@@ -53,6 +53,7 @@ describe('firstInvalidField', () => {
     name: 'Ana Mora',
     phone: '+506 8888 7777',
     email: 'ana@example.com',
+    idNumber: '1-2345-6789',
     line1: 'Barrio Escalante',
     city: 'San José',
     researchUseAck: true,
@@ -60,11 +61,16 @@ describe('firstInvalidField', () => {
 
   it('passes a complete form', () => {
     expect(firstInvalidField(pcr, 'pcr')).toBeNull()
+    for (const paymentMethod of ['sinpe', 'bank_transfer', 'whatsapp'] as const) expect(firstInvalidField({ ...pcr, paymentMethod }, 'pcr')).toBeNull()
   })
 
   it('points at the first problem, in the form\'s order', () => {
     expect(firstInvalidField({ ...pcr, phone: '8888 7777' }, 'pcr')).toBe('phone')
     expect(firstInvalidField({ ...pcr, email: 'ana@' }, 'pcr')).toBe('email')
+    // PCR's courier needs an ID number; UPD asks for none.
+    expect(firstInvalidField({ ...pcr, idNumber: '12' }, 'pcr')).toBe('idNumber')
+    expect(firstInvalidField({ ...pcr, idNumber: '', region: 'TX', postalCode: '78701' }, 'upd')).toBeNull()
+    expect(firstInvalidField({ ...pcr, paymentMethod: 'sinpe', region: 'TX', postalCode: '78701' }, 'upd')).toBe('paymentMethod')
     expect(firstInvalidField({ ...pcr, researchUseAck: false }, 'pcr')).toBe('researchUseAck')
     expect(firstInvalidField({ ...pcr, region: '', postalCode: '' }, 'upd')).toBe('region')
     expect(firstInvalidField({ ...pcr, paymentMethod: 'whatsapp', region: 'TX', postalCode: '78701' }, 'upd')).toBe('paymentMethod')

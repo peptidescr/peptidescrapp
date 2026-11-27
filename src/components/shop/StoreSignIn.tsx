@@ -17,6 +17,7 @@ import {
   registerStoreAccount,
   signUpProblem,
   validEmail,
+  type FormLang,
   type SignUpField,
   type SignUpInput,
 } from '../../lib/store/accountForms'
@@ -193,11 +194,14 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
   )
 }
 
-const EMPTY_SIGN_UP: SignUpInput = { fullName: '', email: '', phone: '', password: '', confirm: '', ack: false, marketingOptIn: false }
+/** The app's language as the store's emails take it. */
+const formLang = (language: string): FormLang => (language.startsWith('es') ? 'es' : 'en')
+
+const EMPTY_SIGN_UP: SignUpInput ={ fullName: '', email: '', phone: '', password: '', confirm: '', ack: false, marketingOptIn: false }
 
 /** Creating an account, as on UPD's website, with the Turnstile check (action "signup"). */
 function SignUpForm({ onBack }: { onBack: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [input, setInput] = useState<SignUpInput>(EMPTY_SIGN_UP)
   const [showErrors, setShowErrors] = useState(false)
   const [token, setToken] = useState<string | null>(null)
@@ -223,7 +227,7 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
     if (!token || sending) return
     setSending(true)
     setProblem(null)
-    const result = await registerStoreAccount(input, token)
+    const result = await registerStoreAccount(input, token, fetch, formLang(i18n.language))
     setSending(false)
     // A token works once: the next try needs a new check.
     setResetKey((k) => k + 1)
@@ -273,10 +277,13 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
         <span className="text-sm leading-snug text-foreground">{t('signIn.ack')}</span>
       </label>
       {error('ack') && <p className="-mt-2 text-sm text-destructive">{error('ack')}</p>}
-      <label className="flex min-h-11 shrink-0 items-start gap-3 py-1.5">
-        <input type="checkbox" checked={input.marketingOptIn} onChange={(e) => set('marketingOptIn', e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-primary" />
-        <span className="text-[13px] leading-snug text-muted-foreground">{t('signIn.marketing')}</span>
-      </label>
+      {/* Only UPD's sign-up takes the marketing opt-in. */}
+      {BRAND.id === 'upd' && (
+        <label className="flex min-h-11 shrink-0 items-start gap-3 py-1.5">
+          <input type="checkbox" checked={input.marketingOptIn} onChange={(e) => set('marketingOptIn', e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-primary" />
+          <span className="text-[13px] leading-snug text-muted-foreground">{t('signIn.marketing')}</span>
+        </label>
+      )}
       <TurnstileWidget action="signup" onToken={setToken} resetKey={resetKey} />
       {problem && <Problem>{problem}</Problem>}
       <Button type="submit" fullWidth disabled={sending || !token}>
@@ -292,7 +299,7 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
 
 /** Asking for a password reset link, with the Turnstile check (action "recover"). */
 function RecoverForm({ onBack }: { onBack: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [email, setEmail] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
@@ -309,7 +316,7 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
     if (!token || sending) return
     setSending(true)
     setProblem(null)
-    const result = await recoverStorePassword(email, token)
+    const result = await recoverStorePassword(email, token, fetch, formLang(i18n.language))
     setSending(false)
     setResetKey((k) => k + 1)
     if (result.ok) {

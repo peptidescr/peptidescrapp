@@ -1,58 +1,59 @@
 /**
- * POST /api/orders — guest checkout (Part B, phase B1). The app sends a cart
- * and the customer's details; this function places the order with the site's
- * own store and hands back the order number and, for a card order, the store's
- * payment link. The card is typed on the store's payment page, never in the app.
+ * POST /api/orders — the app's orders (Part B). The app sends a cart and the
+ * customer's details; this function places the order with the site's own store
+ * and hands back the order number and the store's payment link. The card is
+ * typed on the payment page, never in the app. Both stores take app orders from
+ * signed-in customers only, with their Supabase token.
  *
- * Both stores price every order themselves and ignore any price sent to them,
- * so no price goes out from here: only product references and quantities.
+ * Both stores price every order themselves, so no price from the app is trusted:
+ * UPD gets product references and quantities; Peptides CR's order
+ * (netlify/lib/pcrOrders.ts) carries shelf prices read here from its own list.
  *
- * SAFETY. An order here goes to the store's own order system. Neither spec
- * documents a test mode for orders: UPD's says the moment an order is created
- * its emails fire and its staff are notified, and PCR's sandbox partner key may
- * or may not reach its real staff (asked, not confirmed). So whether orders are
- * taken at all follows the deploy environment (src/lib/environment.ts, from
- * Netlify's own deploy context), never a switch someone sets (checkoutSettings):
+ * SAFETY. An order here goes to the store's own order system. Neither store has
+ * a test mode for orders: the moment one is created its staff are notified. So
+ * whether orders are taken at all follows the deploy environment
+ * (src/lib/environment.ts, from Netlify's own deploy context), never a switch
+ * someone sets (checkoutSettings):
  *
- *   production   UPD only: live orders, and card payments through UPD's own
- *                /api/checkout/card, which charges REAL cards on UPD's live
- *                ChargX store (whose webhook, pointed at /api/chargx-webhook,
- *                tells the app the order is paid). Peptides CR: refused until
- *                its developer opens app orders.
- *   staging      allowed, with sandbox credentials only. UPD's order address is
- *                the same in testing as live, so every UPD order reaches its
- *                staff. Card payments: the ChargX sandbox store.
+ *   production   live orders. UPD's card payments go through UPD's own
+ *                /api/checkout/card (REAL cards, on UPD's live ChargX store);
+ *                Peptides CR's through its own pay-card and pay-bank pages.
+ *   staging      allowed. UPD card payments: the ChargX sandbox store. Peptides
+ *                CR has no sandbox: its orders and pay pages are real, so test
+ *                with the quote, or an order left unpaid.
  *   preview      refused, so a pull-request preview can't send orders to staff.
  *   development  allowed (vite.config.ts serves it only with the mock store).
  *
+ * A payment shows as "waiting" in the app only where it can be heard of: a
+ * card payment on a site with CHARGX_WEBHOOK_SECRET (`paymentTracked`).
+ *
  * Credentials, set per deploy context in Netlify (the same names everywhere):
- *   PCR_PARTNER_KEY / PCR_SIGNING_SECRET   staging only; the partner key must
- *                be a sandbox one (pk_sandbox_…); a live key is refused.
  *   CHARGX_PUBLISHABLE_KEY   UPD on staging only: the sandbox ChargX store's
  *                key, which starts the card payment (startChargxPayment).
  *                Without it a staging UPD card order has no payment link.
  *                Production needs none: UPD's server holds the live key.
  *   CHARGX_WEBHOOK_SECRET    per context: the secret of our webhook on the
  *                sandbox ChargX store (staging) or UPD's live one (production).
+ *                Peptides CR: only if its ChargX store gets our webhook too.
  *
- * A signed-in UPD customer's spending goes as UPD's `redeem` object, with their
- * token: UPD checks the balance. The staging test account's balance (which UPD
- * doesn't know) still goes as a discount under an assumed field name
- * (DISCOUNT_FIELD), which UPD ignores.
+ * A signed-in customer's spending goes as the store's `redeem` object, with
+ * their token: the store checks the balance. The staging test account's balance
+ * (which the stores don't know) still goes to UPD as a discount under an assumed
+ * field name (DISCOUNT_FIELD), which UPD ignores.
  *
  * Keys live only in the site's environment (Netlify), entered by whoever holds
  * them. Nothing here logs a key, a request body or a customer's details.
  */
-import { signPartnerBody } from './signing.ts'
 import { ordersAllowed, type AppEnvironment } from '../../src/lib/environment.ts'
 import type { CatalogueBrand, FetchLike, StorePrice } from './catalogue.ts'
+import { placePcrOrder } from './pcrOrders.ts'
 
 // ---------------------------------------------------------------------------
 // Settings: is checkout on for this site, and with which credentials?
 // ---------------------------------------------------------------------------
 
 export type CheckoutSettings =
-  | { ok: true; brand: 'pcr'; partnerKey: string; signingSecret: string }
+  | { ok: true; brand: 'pcr'; environment: AppEnvironment }
   /**
    * `cardRoute`: how a UPD card payment starts. 'chargx' (outside production): ChargX's payment request on the
    * sandbox store, with `chargxKey` (UPD API doc §6). 'store' (production): UPD's own /api/checkout/card, which
@@ -68,17 +69,8 @@ export function checkoutSettings(
   environment: AppEnvironment,
 ): CheckoutSettings {
   if (!ordersAllowed(environment)) return { ok: false, reason: `no orders in ${environment}` }
-  if (brand === 'pcr') {
-    // PCR's developer hasn't opened orders from the live app yet (November 2026).
-    if (environment === 'production') return { ok: false, reason: 'Peptides CR orders are not open in production yet' }
-    const partnerKey = env.PCR_PARTNER_KEY
-    const signingSecret = env.PCR_SIGNING_SECRET
-    if (!partnerKey || !signingSecret) return { ok: false, reason: 'PCR_PARTNER_KEY / PCR_SIGNING_SECRET are not set' }
-    if (!partnerKey.startsWith('pk_sandbox_')) {
-      return { ok: false, reason: 'PCR_PARTNER_KEY is not a sandbox key' }
-    }
-    return { ok: true, brand, partnerKey, signingSecret }
-  }
+  // Peptides CR's app orders need no key of ours: the customer's own token (27 November 2026).
+  if (brand === 'pcr') return { ok: true, brand, environment }
   if (environment === 'production') return { ok: true, brand, environment, cardRoute: 'store' }
   return {
     ok: true,
@@ -93,7 +85,9 @@ export function checkoutSettings(
 // The app's request.
 // ---------------------------------------------------------------------------
 
-export type PaymentMethod = 'card' | 'whatsapp'
+/** UPD takes cards only; Peptides CR also SINPE, a bank transfer, or an order settled over WhatsApp. */
+export type PaymentMethod = 'card' | 'whatsapp' | 'sinpe' | 'bank_transfer'
+const PCR_METHODS: readonly string[] = ['card', 'sinpe', 'bank_transfer', 'whatsapp']
 
 export interface CheckoutAddress {
   line1: string
@@ -107,6 +101,8 @@ export interface CheckoutAddress {
 export interface CheckoutRequest {
   items: { ref: string; qty: number }[]
   customer: { name: string; phone: string; email: string; address: CheckoutAddress }
+  /** Peptides CR: the customer's ID number (cédula, DIMEX or passport), which the Costa Rican courier needs. */
+  idNumber?: string
   paymentMethod: PaymentMethod
   language: 'en' | 'es'
   /** Points and credit the customer chose to apply, in dollars; absent when none. */
@@ -118,7 +114,7 @@ export interface CheckoutRequest {
    * the balance and uses only what the order needs. Needs the customer's token.
    */
   redeem?: Redeem
-  /** The referral code that brought the customer (UPD's `ref`, from a `?ref=` link). */
+  /** The referral code that brought the customer: UPD's `ref` (a `?ref=` link), PCR's `referralCode` (`?invite=`). */
   ref?: string
   /** What the customer agreed to be contacted about: only boxes they actually ticked. */
   consent: { marketing: boolean; sms: boolean; call: boolean }
@@ -165,8 +161,10 @@ export const MAX_BODY_CHARS = 16_000
 export const MAX_LINES = 50
 export const MAX_QTY = 100
 
-const PCR_REF = /^[A-Za-z0-9-]{1,64}$/
-const UPD_REF = /^[a-z0-9-]{1,120}$/
+/** Both stores' products go by our catalogue's slug (one per vial size for PCR). */
+const PRODUCT_REF = /^[a-z0-9-]{1,120}$/
+/** A cédula, DIMEX or passport number, spaces and dashes taken out. */
+const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
 const US_STATE = /^[A-Z]{2}$/
 const US_ZIP = /^\d{5}(-\d{4})?$/
 /** The app's promo code check (src/lib/shop/checkout.ts), again here. */
@@ -214,7 +212,7 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
   for (const raw of input.items) {
     if (!isRecord(raw)) return { ok: false, field: 'items' }
     const { ref, qty } = raw
-    if (typeof ref !== 'string' || !(brand === 'pcr' ? PCR_REF : UPD_REF).test(ref)) return { ok: false, field: 'items' }
+    if (typeof ref !== 'string' || !PRODUCT_REF.test(ref)) return { ok: false, field: 'items' }
     if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return { ok: false, field: 'items' }
     quantities.set(ref, (quantities.get(ref) ?? 0) + qty)
   }
@@ -255,8 +253,13 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
   }
 
   const paymentMethod = input.paymentMethod
-  // UPD takes cards only; PCR also takes an order to settle over WhatsApp.
-  if (paymentMethod !== 'card' && !(brand === 'pcr' && paymentMethod === 'whatsapp')) return { ok: false, field: 'paymentMethod' }
+  if (typeof paymentMethod !== 'string' || !(brand === 'pcr' ? PCR_METHODS : ['card']).includes(paymentMethod)) return { ok: false, field: 'paymentMethod' }
+
+  let idNumber: string | undefined
+  if (brand === 'pcr') {
+    idNumber = typeof input.idNumber === 'string' ? input.idNumber.replace(/[\s.-]/g, '') : ''
+    if (!ID_NUMBER.test(idNumber)) return { ok: false, field: 'idNumber' }
+  }
 
   // The research-use-only confirmation. UPD refuses an order without it, and
   // the app asks for it on both brands.
@@ -280,16 +283,16 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
     promoCode = input.promoCode
   }
 
-  // Spending rewards and referral codes exist only on UPD.
   const redeem = parseRedeem(input.redeem)
-  if (redeem === null || (redeem && brand !== 'upd')) return { ok: false, field: 'redeem' }
+  if (redeem === null) return { ok: false, field: 'redeem' }
   let ref: string | undefined
   if (input.ref !== undefined && input.ref !== '') {
-    if (brand !== 'upd' || typeof input.ref !== 'string' || !REF_CODE.test(input.ref)) return { ok: false, field: 'ref' }
+    if (typeof input.ref !== 'string' || !REF_CODE.test(input.ref)) return { ok: false, field: 'ref' }
     ref = input.ref
   }
 
-  const request: CheckoutRequest = { items, customer: { name, phone, email, address }, paymentMethod, language, consent }
+  const request: CheckoutRequest = { items, customer: { name, phone, email, address }, paymentMethod: paymentMethod as PaymentMethod, language, consent }
+  if (idNumber) request.idNumber = idNumber
   if (discountUsd !== undefined) request.discountUsd = discountUsd
   if (promoCode !== undefined) request.promoCode = promoCode
   if (redeem) request.redeem = redeem
@@ -301,24 +304,20 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
 // The store's request, and reading its answer.
 // ---------------------------------------------------------------------------
 
-const PCR_ORDERS_URL = 'https://catalog.peptidescostarica.net/api/partner/orders'
-const PCR_CUSTOMERS_URL = 'https://catalog.peptidescostarica.net/api/partner/customers'
 const UPD_ORDERS_URL = 'https://www.usapeptidedepot.com/api/orders'
 const CHARGX_PAYMENT_REQUEST_URL = 'https://api.chargx.io/v1/payment-request'
 
 /**
- * ASSUMED field names for the points and credit applied to an order. Neither
- * store's spec documents a discount yet (November 2026); the agreed assumption
- * is that their order APIs will take one. Change these to the documented names
- * when they arrive. Whatever the store does with it, its returned total is what
- * the app shows and the customer pays.
+ * ASSUMED field name for the staging test account's points and credit applied to a UPD order (UPD doesn't know
+ * that balance and ignores the field). Real accounts spend with `redeem`. Whatever the store does with it, its
+ * returned total is what the app shows and the customer pays.
  */
-export const DISCOUNT_FIELD: Record<CatalogueBrand, string> = { pcr: 'discount_usd', upd: 'discountUsd' }
+export const DISCOUNT_FIELD = 'discountUsd'
 
 export interface StoreRequest {
   url: string
   headers: Record<string, string>
-  /** The exact string sent, which is also the string PCR's signature covers. */
+  /** The exact string sent. */
   body: string
 }
 
@@ -333,42 +332,12 @@ export function appAttribution(now: Date): { source: string; medium: string; lan
 }
 
 /**
- * The order as each store's API documents it (partner integration doc §3; UPD API doc §4), plus, for UPD, what its
- * own website sends and its developer asked for (2026-11-18): the promo code, shipping protection (off: the app
- * doesn't offer it) and attribution; and the signed-in customer's token, which links the order to their account.
+ * A UPD order as its API documents it (UPD API doc §4), plus what its own website sends and its developer asked for
+ * (2026-11-18): the promo code, shipping protection (off: the app doesn't offer it) and attribution; and the
+ * signed-in customer's token, which links the order to their account. (Peptides CR: netlify/lib/pcrOrders.ts.)
  */
-export function buildStoreRequest(
-  settings: CheckoutSettings & { ok: true },
-  request: CheckoutRequest,
-  token?: string,
-  now: Date = new Date(),
-): StoreRequest {
+export function buildStoreRequest(request: CheckoutRequest, token?: string, now: Date = new Date()): StoreRequest {
   const { customer } = request
-  if (settings.brand === 'pcr') {
-    const { line1, line2, city, region, postalCode } = customer.address
-    const body = JSON.stringify({
-      customer: {
-        name: customer.name,
-        phone: customer.phone,
-        email: customer.email,
-        shipping_address: [line1, line2, city, region, postalCode].filter(Boolean).join(', '),
-      },
-      items: request.items.map(({ ref, qty }) => ({ product_id: ref, qty })),
-      payment_method: request.paymentMethod,
-      language: request.language,
-      ...(request.discountUsd ? { [DISCOUNT_FIELD.pcr]: request.discountUsd } : {}),
-    })
-    return {
-      url: PCR_ORDERS_URL,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-Partner-Key': settings.partnerKey,
-        'X-Partner-Signature': signPartnerBody(body, settings.signingSecret),
-      },
-      body,
-    }
-  }
   const { line1, line2, city, region, postalCode } = customer.address
   // The spec (§4) spells the ZIP `postalCode`; UPD's own checkout sends `postal_code`. Both go until the
   // first sandbox order shows which their API reads.
@@ -390,7 +359,7 @@ export function buildStoreRequest(
     shippingProtection: false,
     firstTouch: appAttribution(now),
     lastTouch: appAttribution(now),
-    ...(request.discountUsd ? { [DISCOUNT_FIELD.upd]: request.discountUsd } : {}),
+    ...(request.discountUsd ? { [DISCOUNT_FIELD]: request.discountUsd } : {}),
   })
   return {
     url: UPD_ORDERS_URL,
@@ -497,64 +466,50 @@ function updRefusal(body: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Reads the store's answer. PCR's shape is documented. UPD's spec shows
- * `{ order: {...} }`, while UPD's own website reads `{ data: { order, payment:
- * { token } } }` (seen in its public checkout code, November 2026), so both
- * are accepted until a sandbox order shows which is real. UPD's order carries
- * no payment link; one is started separately (startChargxPayment). A total of
- * 0 (UPD's doc example) is treated as unknown, never shown as the price, except
- * when UPD leaves `payment` out because rewards covered the whole order.
+ * Reads UPD's answer. UPD's spec shows `{ order: {...} }`, while UPD's own
+ * website reads `{ data: { order, payment: { token } } }` (seen in its public
+ * checkout code, November 2026), so both are accepted. UPD's order carries no
+ * payment link; one is started separately (startUpdCardPayment or
+ * startChargxPayment). A total of 0 (UPD's doc example) is treated as unknown,
+ * never shown as the price, except when UPD leaves `payment` out because
+ * rewards covered the whole order.
  */
-export function readStoreAnswer(brand: CatalogueBrand, status: number, body: unknown): StoreAnswer {
+export function readStoreAnswer(status: number, body: unknown): StoreAnswer {
   // UPD's developer: "An invalid or expired token gets a 401, so please refresh the session and retry."
-  if (brand === 'upd' && status === 401) return { kind: 'unauthorized' }
+  if (status === 401) return { kind: 'unauthorized' }
   if (!isRecord(body)) return { kind: 'unconfirmed' }
-  const root = brand === 'upd' && isRecord(body.data) ? body.data : body
-  const order = brand === 'upd' && isRecord(root.order) ? root.order : root
+  const root = isRecord(body.data) ? body.data : body
+  const order = isRecord(root.order) ? root.order : root
   const orderNumber = order.orderNumber
-  const succeeded = brand === 'pcr' ? body.ok === true : status >= 200 && status < 300
 
-  if (succeeded && typeof orderNumber === 'string' && ORDER_NUMBER.test(orderNumber)) {
+  if (status >= 200 && status < 300 && typeof orderNumber === 'string' && ORDER_NUMBER.test(orderNumber)) {
     const answer: StoreAnswer & { kind: 'placed' } = { kind: 'placed', orderNumber }
     const orderStatus = field(order.status, 60)
     if (orderStatus) answer.status = orderStatus
     const paymentUrl = order.paymentUrl ?? body.paymentUrl
-    if (isAllowedPaymentUrl(paymentUrl, brand)) answer.paymentUrl = paymentUrl
-    else if (paymentUrl !== undefined) console.error(`orders: ${brand} payment link refused (not one of the store's hosts)`)
+    if (isAllowedPaymentUrl(paymentUrl, 'upd')) answer.paymentUrl = paymentUrl
+    else if (paymentUrl !== undefined) console.error("orders: upd payment link refused (not one of the store's hosts)")
 
-    let totals: OrderTotals | undefined
-    if (brand === 'pcr' && isRecord(body.totals)) {
-      const t = body.totals
-      const total = money(t.total)
-      if ((t.currency === 'USD' || t.currency === 'CRC') && total) {
-        totals = { currency: t.currency, total, goods: money(t.goods), discount: money(t.discount), shipping: money(t.shipping) }
-      }
-    } else if (brand === 'upd') {
-      const total = money(order.grandTotal)
-      // UPD leaves `payment` out when nothing is left to pay (rewards covered it): then a 0 total is real.
-      const nothingToPay = total === 0 && root.payment === undefined && isRecord(order.rewards)
-      if (total || nothingToPay) {
-        totals = { currency: 'USD', total: total ?? 0, goods: money(order.subtotal), shipping: money(order.shippingTotal) }
-        // UPD's website reads `discountTotal` on its price preview; kept when an order carries it too.
-        const discount = money(order.discountTotal)
-        if (discount) totals.discount = discount
-        const applied = readRewardsApplied(order.rewards)
-        if (applied) totals.rewards = applied
-      }
+    const total = money(order.grandTotal)
+    // UPD leaves `payment` out when nothing is left to pay (rewards covered it): then a 0 total is real.
+    const nothingToPay = total === 0 && root.payment === undefined && isRecord(order.rewards)
+    if (total || nothingToPay) {
+      const totals: OrderTotals = { currency: 'USD', total: total ?? 0, goods: money(order.subtotal), shipping: money(order.shippingTotal) }
+      // UPD's website reads `discountTotal` on its price preview; kept when an order carries it too.
+      const discount = money(order.discountTotal)
+      if (discount) totals.discount = discount
+      const applied = readRewardsApplied(order.rewards)
+      if (applied) totals.rewards = applied
+      answer.totals = totals
     }
-    if (totals) answer.totals = totals
-    if (brand === 'upd' && isRecord(root.payment) && typeof root.payment.token === 'string' && root.payment.token.length <= 500) {
+    if (isRecord(root.payment) && typeof root.payment.token === 'string' && root.payment.token.length <= 500) {
       answer.paymentToken = root.payment.token
     }
     return answer
   }
 
-  // A clear refusal: PCR's ok:false, or a 4xx (UPD: no order is created for any of them).
-  if ((brand === 'pcr' && body.ok === false) || (status >= 400 && status < 500)) {
-    if (brand === 'upd') return { kind: 'refused', message: updRefusal(body) }
-    const fieldMessage = isRecord(body.fields) ? Object.values(body.fields).find((v) => typeof v === 'string') : undefined
-    return { kind: 'refused', message: customerMessage(body.error) ?? customerMessage(fieldMessage) ?? customerMessage(body.message) }
-  }
+  // A clear refusal: a 4xx (no order is created for any of them).
+  if (status >= 400 && status < 500) return { kind: 'refused', message: updRefusal(body) }
   return { kind: 'unconfirmed' }
 }
 
@@ -687,11 +642,11 @@ export async function startChargxPayment(
 }
 
 /**
- * Peptides CR's payment link is on its own site, which refuses to be shown
- * inside another (X-Frame-Options: SAMEORIGIN). If the link simply forwards to
- * ChargX's form, that form can be shown inside the app instead; this asks
- * where it forwards, without following it. Undefined when it doesn't forward
- * to ChargX (the link then opens full-screen).
+ * A store's payment link may be on its own site, which can refuse to be shown
+ * inside another. If the link simply forwards to ChargX's form, that form can be
+ * shown inside the app instead; this asks where it forwards, without following
+ * it. Undefined when it doesn't forward to ChargX (the link then opens
+ * full-screen).
  */
 export async function findChargxForward(fetchFn: FetchLike, paymentUrl: string): Promise<string | undefined> {
   try {
@@ -705,46 +660,6 @@ export async function findChargxForward(fetchFn: FetchLike, paymentUrl: string):
   }
 }
 
-/**
- * Files a customer who ticked the marketing box with Peptides CR's CRM
- * (partner integration doc §2), with the consent flags set only because they
- * agreed: the doc says those flags are the legal basis for messaging them.
- * Best effort: the order already stands, so a failure here is only logged.
- */
-export async function postPcrConsent(
-  fetchFn: FetchLike,
-  settings: CheckoutSettings & { ok: true; brand: 'pcr' },
-  request: CheckoutRequest,
-): Promise<void> {
-  if (!request.consent.marketing) return
-  const body = JSON.stringify({
-    contact_method: 'whatsapp',
-    contact_value: request.customer.phone.replace(/[^\d+]/g, ''),
-    name: request.customer.name,
-    email: request.customer.email,
-    language: request.language,
-    marketing_consent: true,
-    whatsapp_consent: true,
-    source: 'peptides-cr-app',
-  })
-  try {
-    const response = await fetchFn(PCR_CUSTOMERS_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'X-Partner-Key': settings.partnerKey,
-        'X-Partner-Signature': signPartnerBody(body, settings.signingSecret),
-      },
-      body,
-      signal: AbortSignal.timeout(5000),
-    })
-    if (!response.ok) console.error(`orders: pcr customer post answered ${response.status}`)
-  } catch (err) {
-    console.error('orders: pcr customer post failed:', err instanceof Error ? err.name : 'error')
-  }
-}
-
 // ---------------------------------------------------------------------------
 // The handler.
 // ---------------------------------------------------------------------------
@@ -752,9 +667,18 @@ export async function postPcrConsent(
 const STORE_TIMEOUT_MS = 20_000
 
 export type OrderResponseBody =
-  /** `paymentUrl` opens full-screen; `embedUrl`, when there is one, is ChargX's own form, shown inside the app. */
-  | { ok: true; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string }
+  /**
+   * `paymentUrl` opens full-screen; `embedUrl`, when there is one, is ChargX's own form, shown inside the app.
+   * `paymentTracked`: this site hears when the card payment goes through (its ChargX webhook), so the app may wait
+   * for it; otherwise the store confirms the payment by email.
+   */
+  | { ok: true; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string; paymentTracked?: true }
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string }
+
+/** Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. */
+function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
+  return method === 'card' && paymentUrl && env.CHARGX_WEBHOOK_SECRET ? true : undefined
+}
 
 function reply(body: OrderResponseBody, status: number): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -802,12 +726,27 @@ export async function handleOrderRequest(
   const parsed = parseCheckoutRequest(input, brand)
   if (!parsed.ok) return reply({ ok: false, error: 'invalid', field: parsed.field }, 400)
 
-  // Only UPD has store accounts; a token sent to a PCR site is ignored.
-  const token = settings.brand === 'upd' ? customerToken(req.headers.get('authorization')) : undefined
-  // UPD takes app orders from signed-in customers only (its developer, 20 November 2026: guest orders are blocked
-  // from the app), so one without a sign-in isn't sent. That also covers spending rewards, which needs the account.
-  if (settings.brand === 'upd' && !token) return reply({ ok: false, error: 'unauthorized' }, 401)
-  const storeRequest = buildStoreRequest(settings, parsed.request, token)
+  // Both stores take app orders from signed-in customers only (UPD's developer, 20 November 2026; PCR's, 27
+  // November), so one without a sign-in isn't sent. That also covers spending rewards, which needs the account.
+  const token = customerToken(req.headers.get('authorization'))
+  if (!token) return reply({ ok: false, error: 'unauthorized' }, 401)
+
+  if (settings.brand === 'pcr') {
+    const result = await placePcrOrder(fetchFn, parsed.request, token)
+    if (result.kind === 'placed') {
+      const { orderNumber, totals, paymentUrl } = result
+      console.log(`orders: pcr ${orderNumber} placed (${parsed.request.paymentMethod}${paymentUrl ? ', payment link' : ''}${parsed.request.redeem ? ', redeem' : ''}${parsed.request.ref ? ', invite' : ''})`)
+      return reply({ ok: true, orderNumber, totals, paymentUrl, paymentTracked: tracked(env, parsed.request.paymentMethod, paymentUrl) }, 200)
+    }
+    if (result.kind === 'refused') {
+      if (result.field === 'items' && !result.message) return reply({ ok: false, error: 'invalid', field: 'items' }, 400)
+      return reply({ ok: false, error: 'refused', message: result.message }, 422)
+    }
+    if (result.kind === 'unauthorized') return reply({ ok: false, error: 'unauthorized' }, 401)
+    return reply({ ok: false, error: 'unconfirmed' }, 502)
+  }
+
+  const storeRequest = buildStoreRequest(parsed.request, token)
   let answer: StoreAnswer
   try {
     const response = await fetchFn(storeRequest.url, {
@@ -822,11 +761,11 @@ export async function handleOrderRequest(
     } catch {
       // Not JSON: unconfirmed, below.
     }
-    answer = readStoreAnswer(brand, response.status, body)
-    if (answer.kind !== 'placed') console.error(`orders: ${brand} store answered ${response.status} (${answer.kind})`)
+    answer = readStoreAnswer(response.status, body)
+    if (answer.kind !== 'placed') console.error(`orders: upd store answered ${response.status} (${answer.kind})`)
   } catch (err) {
     // A timeout can land after the store created the order, so this is "unconfirmed", not "failed".
-    console.error(`orders: ${brand} store request failed:`, err instanceof Error ? err.name : 'error')
+    console.error('orders: upd store request failed:', err instanceof Error ? err.name : 'error')
     answer = { kind: 'unconfirmed' }
   }
 
@@ -835,13 +774,13 @@ export async function handleOrderRequest(
     let paymentUrl = answer.paymentUrl
     let embedUrl: string | undefined
     if (parsed.request.paymentMethod === 'card') {
-      if (settings.brand === 'upd' && !paymentUrl && settings.cardRoute === 'store') {
+      if (!paymentUrl && settings.cardRoute === 'store') {
         if (answer.paymentToken) {
           paymentUrl = await startUpdCardPayment(fetchFn, { orderNumber, paymentToken: answer.paymentToken, environment: settings.environment })
         }
         else if (totals?.total !== 0) console.error('orders: upd order reply has no payment token; no card payment started')
         if (paymentUrl) embedUrl = isChargxForm(paymentUrl) ? paymentUrl : await findChargxForward(fetchFn, paymentUrl)
-      } else if (settings.brand === 'upd' && !paymentUrl && settings.chargxKey && totals?.total) {
+      } else if (!paymentUrl && settings.chargxKey && totals?.total) {
         paymentUrl = await startChargxPayment(fetchFn, {
           publishableKey: settings.chargxKey,
           orderNumber,
@@ -855,11 +794,10 @@ export async function handleOrderRequest(
         embedUrl = isChargxForm(paymentUrl) ? paymentUrl : await findChargxForward(fetchFn, paymentUrl)
       }
     }
-    if (settings.brand === 'pcr') await postPcrConsent(fetchFn, settings, parsed.request)
     console.log(
-      `orders: ${brand} ${orderNumber} placed (${parsed.request.paymentMethod}${paymentUrl ? ', payment link' : ''}${embedUrl ? ', in app' : ''}${token ? ', signed in' : ''}${parsed.request.promoCode ? ', promo code' : ''})`,
+      `orders: upd ${orderNumber} placed (${parsed.request.paymentMethod}${paymentUrl ? ', payment link' : ''}${embedUrl ? ', in app' : ''}${parsed.request.promoCode ? ', promo code' : ''})`,
     )
-    return reply({ ok: true, orderNumber, status, totals, paymentUrl, embedUrl }, 200)
+    return reply({ ok: true, orderNumber, status, totals, paymentUrl, embedUrl, paymentTracked: tracked(env, parsed.request.paymentMethod, paymentUrl) }, 200)
   }
   if (answer.kind === 'refused') return reply({ ok: false, error: 'refused', message: answer.message }, 422)
   if (answer.kind === 'unauthorized') return reply({ ok: false, error: 'unauthorized' }, 401)

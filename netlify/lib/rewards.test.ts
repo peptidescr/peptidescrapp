@@ -23,12 +23,20 @@ describe('GET /api/rewards', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
   })
 
-  it('asks nothing of UPD without a token-shaped sign-in, or on PCR', async () => {
+  it('asks nothing of the store without a token-shaped sign-in', async () => {
     const net = upd(() => Response.json({}))
-    expect((await handleRewardsRequest(get(), 'upd', net.fetchFn)).status).toBe(401)
-    expect((await handleRewardsRequest(get('Bearer nope'), 'upd', net.fetchFn)).status).toBe(401)
-    expect((await handleRewardsRequest(get('Bearer aaa.bbb.ccc'), 'pcr', net.fetchFn)).status).toBe(404)
+    for (const brand of ['upd', 'pcr'] as const) {
+      expect((await handleRewardsRequest(get(), brand, net.fetchFn)).status).toBe(401)
+      expect((await handleRewardsRequest(get('Bearer nope'), brand, net.fetchFn)).status).toBe(401)
+    }
     expect(net.calls).toHaveLength(0)
+  })
+
+  it("asks Peptides CR's own rewards endpoint on a PCR site, with the customer's token", async () => {
+    const net = upd(() => Response.json({ points: { balance: 5000 } }))
+    const res = await handleRewardsRequest(get('Bearer aaa.bbb.ccc'), 'pcr', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(net.calls[0]).toMatchObject({ url: 'https://catalog.peptidescostarica.net/api/customer/rewards', headers: { Authorization: 'Bearer aaa.bbb.ccc' } })
   })
 
   it('says 401 when UPD refuses the token, so the app refreshes and asks again', async () => {

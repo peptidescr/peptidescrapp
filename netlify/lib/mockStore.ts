@@ -1,24 +1,27 @@
 /**
  * A pretend store for clicking through checkout on a local dev server
  * (vite.config.ts serves it only when STORE_CHECKOUT_MOCK=1). It answers the
- * order request the way the stores do (UPD in the shape its own website reads),
- * and ChargX's payment request with a pretend form on the same local server,
- * without any network: nothing here can reach PCR, UPD or ChargX. Never
- * imported by a Netlify function.
+ * order request the way the stores do (UPD in the shape its own website reads;
+ * PCR's quote and order as its developer documented them), the rewards, and
+ * ChargX's payment request with a pretend form on the same local server. No
+ * order, payment or account call leaves this machine; the one thing read for
+ * real is Peptides CR's public product list (read-only), which its order needs
+ * to name and price the items. Never imported by a Netlify function.
  *
  * Orders it "places" count as paid a few seconds later, so the app's
  * waiting-for-payment state can be seen to finish.
  */
-import type { CatalogueBrand, FetchLike } from './catalogue.ts'
+import type { FetchLike } from './catalogue.ts'
 import type { PaymentStore } from './payments.ts'
 import { SAMPLE_REWARDS } from '../../src/lib/store/rewardsSample.ts'
 
-/** Fake values that pass checkoutSettings' checks in the 'development' environment; not keys for anything. */
+/** Fake values for the 'development' environment; not keys for anything. The webhook one lets the app wait for "paid". */
 export const MOCK_CHECKOUT_ENV = {
-  PCR_PARTNER_KEY: 'pk_sandbox_local-mock-not-a-key',
-  PCR_SIGNING_SECRET: 'local-mock-not-a-secret',
   CHARGX_PUBLISHABLE_KEY: 'local-mock-not-a-key',
+  CHARGX_WEBHOOK_SECRET: 'local-mock-not-a-secret',
 }
+
+const PCR_PRODUCTS = 'https://peptidescostarica.net/api/products/'
 
 /** A pretend ChargX payment form (served by vite.config.ts in mock mode): Pay or Cancel, then the return page. */
 export function mockPaymentFormHtml(search: URLSearchParams): string {
@@ -34,21 +37,24 @@ export function mockPaymentFormHtml(search: URLSearchParams): string {
 
 const PAID_AFTER_MS = 8000
 
-export function mockStore(brand: CatalogueBrand): { fetchFn: FetchLike; payments: PaymentStore } {
+export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
   const placedAt = new Map<string, number>()
   let next = 1000
 
   const fetchFn: FetchLike = async (url, init) => {
+    // PCR's public product list: read for real (read-only), so the cart's products can be named and priced.
+    if (url === PCR_PRODUCTS) return fetch(PCR_PRODUCTS, { headers: { Accept: 'application/json' } })
     // A token whose first part is "expired" is refused, to try the app's refresh-and-retry.
     const token = init?.headers?.Authorization?.replace(/^Bearer /, '')
-    if (token?.startsWith('expired.') && url.startsWith('https://www.usapeptidedepot.com/')) {
+    if (token?.startsWith('expired.')) {
       return Response.json({ error: 'Your session has expired. Sign in again.' }, { status: 401 })
     }
-    // UPD's rewards: its developer's sample reply (20 November 2026).
-    if (url === 'https://www.usapeptidedepot.com/api/customer/rewards') {
+    // The rewards: UPD's developer's sample reply (20 November 2026); PCR's has the same shape.
+    if (url === 'https://www.usapeptidedepot.com/api/customer/rewards' || url === 'https://catalog.peptidescostarica.net/api/customer/rewards') {
       if (!token) return Response.json({ error: 'That session is not valid. Sign in again.' }, { status: 401 })
       return Response.json(SAMPLE_REWARDS)
     }
+    if (url === 'https://catalog.peptidescostarica.net/api/orders/create') return pcrOrder(init?.body ?? '{}')
     // ChargX's payment request: a pretend form on the same local server, which returns to the app's return page.
     if (url.startsWith('https://api.chargx.io/')) {
       const request = JSON.parse(init?.body ?? '{}') as { success_url?: string; cancel_url?: string }
@@ -58,32 +64,15 @@ export function mockStore(brand: CatalogueBrand): { fetchFn: FetchLike; payments
       form.searchParams.set('cancel', request.cancel_url ?? '')
       return Response.json({ payment_request: { id: 'mock', checkout_url: form.toString(), isProduction: false } })
     }
-    // Peptides CR's payment page, asked where it forwards: it doesn't, so it opens full-screen.
+    // A store's payment page, asked where it forwards: it doesn't, so it opens full-screen.
     if (init?.method === 'GET') return new Response('', { status: 200 })
     const body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>
-    const orderNumber = `${brand === 'pcr' ? 'PTR' : 'USP'}-MOCK${++next}`
+    const orderNumber = `USP-MOCK${++next}`
     // A customer named "Refuse" is refused, to see the store's message shown.
-    const name = brand === 'pcr' ? (body.customer as { name?: string } | undefined)?.name : body.fullName
-    if (name === 'Refuse') {
-      return Response.json(
-        brand === 'pcr'
-          ? { ok: false, error: 'Uno de los productos ya no está disponible.' }
-          : { error: 'bad_request', message: 'Order rejected.', fields: { items: 'One of the products is no longer available.' } },
-        { status: 400 },
-      )
+    if (body.fullName === 'Refuse') {
+      return Response.json({ error: 'bad_request', message: 'Order rejected.', fields: { items: 'One of the products is no longer available.' } }, { status: 400 })
     }
     placedAt.set(orderNumber, Date.now())
-    if (brand === 'pcr') {
-      const card = body.payment_method === 'card'
-      const discount = typeof body.discount_usd === 'number' ? Math.min(body.discount_usd, 300) : 0
-      return Response.json({
-        ok: true,
-        orderNumber,
-        status: card ? 'Pending - Card' : 'Pending - WhatsApp',
-        totals: { currency: 'USD', goods: 300, discount, shipping: 0, total: Math.round((300 - discount) * 100) / 100 },
-        ...(card ? { paymentUrl: `https://catalog.peptidescostarica.net/pay-card/${orderNumber}` } : {}),
-      })
-    }
     // The shape UPD's own website reads; no payment link (the app starts the ChargX payment itself). The
     // discount is applied the way the stores are assumed to (DISCOUNT_FIELD), so the totals match the app's.
     // A promo code: "BAD" is refused with the store's message (as UPD's website shows it); any other takes 10% off.
@@ -130,6 +119,44 @@ export function mockStore(brand: CatalogueBrand): { fetchFn: FetchLike; payments
       },
       { status: 201 },
     )
+  }
+
+  /**
+   * PCR's quote and order, in the shapes its developer documented (27 November 2026): a quote with $5 shipping and
+   * the credit, then the points, taken off; then the order with pay-page tokens. A customer named "Refuse" gets a
+   * 409 redeem_refused.
+   */
+  function pcrOrder(raw: string): Response {
+    const body = JSON.parse(raw) as { dryRun?: boolean; redeem?: { creditUsd?: number; points?: number }; order?: Record<string, unknown> }
+    const order = body.order ?? {}
+    if (order.customer_name === 'Refuse') {
+      return Response.json({ error: 'redeem_refused', message: 'No tenés suficientes puntos para eso.' }, { status: 409 })
+    }
+    const items = Array.isArray(order.items) ? (order.items as { qty?: number; price?: number }[]) : []
+    const shelf = Math.round(items.reduce((sum, i) => sum + (i.qty ?? 0) * (i.price ?? 0), 0) * 100) / 100
+    const shipping = 5
+    const before = shelf + shipping
+    const credit = Math.min(body.redeem?.creditUsd ?? 0, before)
+    const pointsValue = Math.min(Math.round((body.redeem?.points ?? 0) * 0.03 * 100) / 100, before - credit)
+    const total = Math.round((before - credit - pointsValue) * 100) / 100
+    const rate = 444.1
+    const pricing = { totalUsd: before, totalCrc: Math.round(before * rate) }
+    const rewards = credit || pointsValue ? { creditUsd: credit, points: body.redeem?.points ?? 0, pointsValue } : null
+    if (body.dryRun) {
+      return Response.json({ totalUsd: total, totalCrc: Math.round(total * rate), shippingUsd: shipping, shippingCrc: Math.round(shipping * rate), exchangeRate: rate, pricing, rewards })
+    }
+    if (order.total_usd !== pricing.totalUsd) return Response.json({ error: 'price_changed', pricing }, { status: 409 })
+    const number = typeof order.order_number === 'string' ? order.order_number : `APP-MOCK${++next}`
+    placedAt.set(number, Date.now())
+    const method = order.payment_method
+    return Response.json({
+      ok: true,
+      orderNumber: number,
+      totalUsd: total,
+      totalCrc: Math.round(total * rate),
+      rewards,
+      ...(method === 'card' ? { paymentToken: 'mock-pay-token' } : method === 'sinpe' || method === 'bank_transfer' ? { bankPaymentToken: 'mock-bank-token' } : {}),
+    })
   }
 
   const payments: PaymentStore = {
