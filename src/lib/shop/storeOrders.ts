@@ -8,6 +8,13 @@
  *   from('orders').select('id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,
  *     payment_method,shipping_address').order('created_at', { ascending: false })
  *
+ * UPD's table has no `items` column (Supabase: "column orders.items does not exist", 27 November 2026); its lines are
+ * in `order_items`, as its site code showed (18 November). So on UPD the app asks for every column plus the order's
+ * `order_items` (`*, order_items(*)`), which can't fail on a column name, and reads what it recognises. If the
+ * embed is refused (no relationship Supabase knows), it asks again for the orders alone. UPD's exact column names
+ * aren't confirmed: a total is read from `total_usd` or `total`, an item's name from `product`, `name`, `title`
+ * or `product_name`.
+ *
  * Row-level security returns only that customer's orders. App orders sent with the Bearer token are linked to the
  * account automatically, so this list includes them, and website orders too.
  *
@@ -18,6 +25,7 @@
  * PCR's order API takes items. An item that can't be read is left out, never guessed.
  */
 import { useEffect, useState } from 'react'
+import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
 
 export interface StoreOrderItem {
@@ -47,7 +55,9 @@ export interface StoreOrder {
 export type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
 
 
-const COLUMNS = 'id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,payment_method,shipping_address'
+const PCR_COLUMNS = 'id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,payment_method,shipping_address'
+/** UPD: every column and the order's lines; then the orders alone if the lines can't be joined. */
+const UPD_QUERIES = ['*, order_items(*)', '*']
 const MAX_ORDERS = 50
 const MAX_ITEMS = 50
 
@@ -91,7 +101,7 @@ function readItems(value: unknown): StoreOrderItem[] {
     .filter(isRecord)
     .slice(0, MAX_ITEMS)
     .map((item): StoreOrderItem | null => {
-      const name = text(item, ['product', 'name', 'title'])
+      const name = text(item, ['product', 'name', 'title', 'product_name'])
       const qty = amount(item, ['qty', 'quantity'])
       if (!name || qty === undefined || !Number.isInteger(qty) || qty < 1) return null
       const price = amount(item, ['price', 'unit_price'])
@@ -100,14 +110,14 @@ function readItems(value: unknown): StoreOrderItem[] {
     .filter((i): i is StoreOrderItem => i !== null)
 }
 
-/** One row of the store's `orders` table as the app shows it; null when it has no usable number or date. */
+/** One row of the store's `orders` table (with UPD's `order_items` when joined) as the app shows it; null when it has no usable number or date. */
 export function readOrderRow(row: unknown): StoreOrder | null {
   if (!isRecord(row)) return null
   const orderNumber = text(row, ['order_number'], 64)
   const date = text(row, ['created_at'], 40)
   if (!orderNumber || !date || Number.isNaN(Date.parse(date))) return null
   const currency = text(row, ['currency'], 3)?.toUpperCase() === 'CRC' ? 'CRC' : 'USD'
-  const total = amount(row, [currency === 'CRC' ? 'total_crc' : 'total_usd'])
+  const total = amount(row, currency === 'CRC' ? ['total_crc'] : ['total_usd', 'total'])
   const status = text(row, ['status'], 40)?.toLowerCase()
   const trackingNumber = text(row, ['tracking_number'], 80)
   const paymentMethod = text(row, ['payment_method'], 40)?.toLowerCase()
@@ -116,7 +126,7 @@ export function readOrderRow(row: unknown): StoreOrder | null {
     orderNumber,
     date,
     currency,
-    items: readItems(row.items),
+    items: readItems(row.items ?? row.order_items),
     ...(status ? { status } : {}),
     ...(total !== undefined ? { total } : {}),
     ...(trackingNumber ? { trackingNumber } : {}),
@@ -129,13 +139,15 @@ export function readOrderRow(row: unknown): StoreOrder | null {
 export async function fetchStoreOrders(): Promise<StoreOrder[] | null> {
   const client = await storeClient()
   if (!client) return null
-  try {
-    const { data, error } = await client.from('orders').select(COLUMNS).order('created_at', { ascending: false }).limit(MAX_ORDERS)
-    if (error || !Array.isArray(data)) return null
-    return data.map(readOrderRow).filter((o): o is StoreOrder => o !== null)
-  } catch {
-    return null
+  for (const columns of BRAND.id === 'pcr' ? [PCR_COLUMNS] : UPD_QUERIES) {
+    try {
+      const { data, error } = await client.from('orders').select(columns).order('created_at', { ascending: false }).limit(MAX_ORDERS)
+      if (!error && Array.isArray(data)) return data.map(readOrderRow).filter((o): o is StoreOrder => o !== null)
+    } catch {
+      // Try the next query, if any.
+    }
   }
+  return null
 }
 
 /** The store's list for the signed-in customer, read when the Orders view opens and when they sign in as someone else. */

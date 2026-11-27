@@ -44,6 +44,17 @@ describe("readOrderRow (the store's orders table)", () => {
     expect(crc).toMatchObject({ currency: 'CRC', total: 141446, items: [{ name: 'BPC-157 10 mg', qty: 1 }] })
   })
 
+  it("reads UPD's lines from order_items and a plain total (no items or total_usd column)", () => {
+    const upd = readOrderRow({
+      order_number: 'USP-MWZC3CVI-5EEA',
+      created_at: '2026-11-27T10:00:00Z',
+      status: 'paid',
+      total: '96.00',
+      order_items: [{ product_name: 'BPC-157 10 mg', quantity: 2, unit_price: 48 }],
+    })
+    expect(upd).toMatchObject({ currency: 'USD', total: 96, items: [{ name: 'BPC-157 10 mg', qty: 2, price: 48 }] })
+  })
+
   it('leaves out what it cannot read rather than guessing', () => {
     expect(readOrderRow({ ...row, order_number: null })).toBeNull()
     expect(readOrderRow({ ...row, created_at: 'yesterday' })).toBeNull()

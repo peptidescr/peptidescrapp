@@ -3131,9 +3131,10 @@ sign-in, which only the user has).
   `items`' shape wasn't given: read as `{ product | name, qty | quantity, price }` (`src/lib/shop/storeOrders.ts`).
   A store order opens its lines, total, tracking number, payment method and address.
 - **UPD:** the same query on UPD's Supabase (the user: "UPD should be the exact same as PCR"). `/api/customer/orders`
-  is 404 at both stores; a first try at a server endpoint guessing one was removed. Not yet seen against UPD's real
-  table: if a column is missing Supabase refuses the query and the phone's list shows instead; if UPD keeps lines
-  only in `order_items` (seen in its site code, 18 November), orders show without item lines.
+  is 404 at both stores; a first try at a server endpoint guessing one was removed. On UPD staging that query was
+  refused: `column orders.items does not exist` (42703). UPD's lines are in `order_items`, so UPD now asks for
+  `*, order_items(*)` (then `*` alone if the join is refused), which can't fail on a column name; the total is read
+  from `total_usd` or `total`, an item's name also from `product_name`. UPD's column names are still unconfirmed.
 - Otherwise (signed out, or the read fails), the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
   last order is included). A phone order opens the same "Order placed" sheet (pay, status); a store order opens its
   lines and total. "Paid" now updates the list as well as the last order (`markOrderPaid`).
