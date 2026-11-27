@@ -1190,6 +1190,7 @@
       "completed": "Completado",
       "cancelled": "Cancelado",
       "refunded": "Reembolsado"
-    }
+    },
+    "tracking": "Número de guía"
   }
 }

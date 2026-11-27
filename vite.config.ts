@@ -12,7 +12,6 @@ import { handleOrderRequest } from './netlify/lib/checkout.ts'
 import { MOCK_CHECKOUT_ENV, mockPaymentFormHtml, mockStore } from './netlify/lib/mockStore.ts'
 import { handleStatusRequest } from './netlify/lib/payments.ts'
 import { handleRewardsRequest } from './netlify/lib/rewards.ts'
-import { handleOrderHistoryRequest } from './netlify/lib/orderHistory.ts'
 import { escapeHtml, ogLocale, robotsTxt, SHARE_IMAGE, sitemapXml, structuredData } from './src/brand/seo.ts'
 
 /**
@@ -130,11 +129,6 @@ function catalogueApi(brand: BrandConfig): Plugin {
     middlewares.use('/api/rewards', (req, res) => {
       void toRequest(req)
         .then((request) => handleRewardsRequest(request, catalogueBrand, store.fetchFn))
-        .then((response) => send(res, response))
-    })
-    middlewares.use('/api/order-history', (req, res) => {
-      void toRequest(req)
-        .then((request) => handleOrderHistoryRequest(request, catalogueBrand, store.fetchFn))
         .then((response) => send(res, response))
     })
     middlewares.use('/api/order-status', (req, res) => {

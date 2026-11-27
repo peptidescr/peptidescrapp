@@ -12,10 +12,10 @@ import type { Locale } from '../../lib/units'
 const KNOWN_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'refunded']
 
 /**
- * The Shop's Orders view: the customer's past orders, newest first. The store's own list when it has one
- * (website orders too, with real statuses; neither store has it yet, November 2026), else the orders placed in the
- * app on this phone. A phone order opens the same "Order placed" sheet as after checkout (pay, or its status); a
- * store order opens its lines and total.
+ * The Shop's Orders view: the customer's past orders, newest first. The store's own list when the app can read it
+ * (Peptides CR, from its Supabase with the customer's session: website orders too, with real statuses and
+ * tracking; see src/lib/shop/storeOrders.ts), else the orders placed in the app on this phone. A phone order opens
+ * the same "Order placed" sheet as after checkout (pay, or its status); a store order opens its details.
  *
  * `version` changes when an order is placed, so a new one shows straight away.
  */
@@ -117,7 +117,16 @@ function Row({ title, detail, status, warn = false, amount, onOpen }: { title: s
   )
 }
 
-/** A store order's lines, status and total. */
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="break-words font-semibold text-foreground">{value}</dd>
+    </div>
+  )
+}
+
+/** A store order's lines, status, total, tracking number, payment method and delivery address. */
 function StoreOrderSheet({ order, locale, onClose }: { order: StoreOrder | null; locale: Locale; onClose: () => void }) {
   const { t } = useTranslation()
   const money = (amount: number) => formatPrice({ currency: order?.currency ?? 'USD', amount }, locale)
@@ -148,6 +157,13 @@ function StoreOrderSheet({ order, locale, onClose }: { order: StoreOrder | null;
                 <span className="font-display text-lg font-bold tabular-nums text-foreground">{money(order.total)}</span>
               </div>
             )}
+            <dl className="flex flex-col gap-2 rounded-xl bg-secondary p-3 text-sm empty:hidden">
+              {order.trackingNumber && <Detail label={t('orders.tracking')} value={order.trackingNumber} />}
+              {order.paymentMethod && (
+                <Detail label={t('checkout.payWith')} value={t(`checkout.method.${order.paymentMethod}`, { defaultValue: order.paymentMethod })} />
+              )}
+              {order.shippingAddress && <Detail label={t('checkout.shipTo')} value={order.shippingAddress} />}
+            </dl>
           </SheetBody>
         )}
       </SheetContent>

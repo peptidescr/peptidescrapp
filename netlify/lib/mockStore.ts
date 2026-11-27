@@ -55,8 +55,6 @@ export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
       return Response.json(SAMPLE_REWARDS)
     }
     if (url === 'https://catalog.peptidescostarica.net/api/orders/create') return pcrOrder(init?.body ?? '{}')
-    // Neither store has an orders list yet (November 2026): as they answer today.
-    if (url.endsWith('/api/customer/orders')) return new Response('Not found', { status: 404 })
     // ChargX's payment request: a pretend form on the same local server, which returns to the app's return page.
     if (url.startsWith('https://api.chargx.io/')) {
       const request = JSON.parse(init?.body ?? '{}') as { success_url?: string; cancel_url?: string }

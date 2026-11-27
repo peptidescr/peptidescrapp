@@ -3124,11 +3124,15 @@ sign-in, which only the user has).
 ## Orders view in the Shop; the test account removed (27 November 2026, on `staging`)
 
 **Orders.** The Shop tab has a Products | Orders switch. Orders lists the customer's past orders, newest first:
-- The store's list when it has one: `GET /api/order-history` (`netlify/lib/orderHistory.ts`) asks the store's
-  `/api/customer/orders` with the customer's token. **Neither store has it** (checked: 404 at both, the same as a
-  made-up address, while `/api/customer/rewards` answers 401). Asked of both developers in our shape (`orderNumber,
-  date, status, currency, total, items[{name, qty, price}]`); the reader is ASSUMED until a store documents its reply.
-- Until then, the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
+- **Peptides CR:** read straight from PCR's Supabase with the customer's session, as its developer said (no
+  endpoint; same as PCR's account page): `from('orders').select('id,order_number,created_at,status,tracking_number,
+  items,total_usd,total_crc,currency,payment_method,shipping_address')`, newest first, 50 at most. RLS returns only
+  that customer's orders; app orders sent with the token are linked automatically, website orders are there too.
+  `items`' shape wasn't given: read as `{ product | name, qty | quantity, price }` (`src/lib/shop/storeOrders.ts`).
+  A store order opens its lines, total, tracking number, payment method and address.
+- **UPD:** no store list (no endpoint: `/api/customer/orders` is 404; its orders table differs and reading it
+  isn't agreed). A first try at a server endpoint guessing one was removed.
+- Otherwise (UPD, or PCR when the read fails), the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
   last order is included). A phone order opens the same "Order placed" sheet (pay, status); a store order opens its
   lines and total. "Paid" now updates the list as well as the last order (`markOrderPaid`).
 

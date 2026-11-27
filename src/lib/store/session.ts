@@ -187,6 +187,20 @@ export async function storeAccessToken(): Promise<string | null> {
   }
 }
 
+/**
+ * The signed-in customer's own Supabase client, for reading their rows the way the store's own account page does
+ * (Peptides CR's orders, 27 November 2026). The store's row-level security returns only that customer's rows.
+ * Null when signed out or sign-in isn't set up.
+ */
+export async function storeClient(): Promise<SupabaseClient | null> {
+  if (!STORE_SIGN_IN || !current()) return null
+  try {
+    return await getClient()
+  } catch {
+    return null
+  }
+}
+
 /** The signed-in customer now, outside React. */
 export function currentStoreCustomer(): StoreCustomer | null {
   return current()
