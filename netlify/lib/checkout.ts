@@ -14,9 +14,11 @@
  * taken at all follows the deploy environment (src/lib/environment.ts, from
  * Netlify's own deploy context), never a switch someone sets (checkoutSettings):
  *
- *   production   refused: this code has no live mode yet; adding one is a code
- *                change. (Its UPD card payments will go through UPD's own
- *                /api/checkout/card, which charges real cards.)
+ *   production   UPD only: live orders, and card payments through UPD's own
+ *                /api/checkout/card, which charges REAL cards on UPD's live
+ *                ChargX store (whose webhook, pointed at /api/chargx-webhook,
+ *                tells the app the order is paid). Peptides CR: refused until
+ *                its developer opens app orders.
  *   staging      allowed, with sandbox credentials only. UPD's order address is
  *                the same in testing as live, so every UPD order reaches its
  *                staff. Card payments: the ChargX sandbox store.
@@ -24,11 +26,14 @@
  *   development  allowed (vite.config.ts serves it only with the mock store).
  *
  * Credentials, set per deploy context in Netlify (the same names everywhere):
- *   PCR_PARTNER_KEY / PCR_SIGNING_SECRET   outside production the partner key
- *                must be a sandbox one (pk_sandbox_…); a live key is refused.
- *   CHARGX_PUBLISHABLE_KEY   UPD only: the sandbox ChargX store's key, which
- *                starts the card payment (startChargxPayment). Without it a UPD
- *                card order has no payment link.
+ *   PCR_PARTNER_KEY / PCR_SIGNING_SECRET   staging only; the partner key must
+ *                be a sandbox one (pk_sandbox_…); a live key is refused.
+ *   CHARGX_PUBLISHABLE_KEY   UPD on staging only: the sandbox ChargX store's
+ *                key, which starts the card payment (startChargxPayment).
+ *                Without it a staging UPD card order has no payment link.
+ *                Production needs none: UPD's server holds the live key.
+ *   CHARGX_WEBHOOK_SECRET    per context: the secret of our webhook on the
+ *                sandbox ChargX store (staging) or UPD's live one (production).
  *
  * A signed-in UPD customer's spending goes as UPD's `redeem` object, with their
  * token: UPD checks the balance. The staging test account's balance (which UPD
@@ -50,8 +55,8 @@ export type CheckoutSettings =
   | { ok: true; brand: 'pcr'; partnerKey: string; signingSecret: string }
   /**
    * `cardRoute`: how a UPD card payment starts. 'chargx' (outside production): ChargX's payment request on the
-   * sandbox store, with `chargxKey` (UPD API doc §6). 'store' (production, once it has a live mode): UPD's own
-   * /api/checkout/card, which charges real cards.
+   * sandbox store, with `chargxKey` (UPD API doc §6). 'store' (production): UPD's own /api/checkout/card, which
+   * charges real cards.
    */
   | { ok: true; brand: 'upd'; environment: AppEnvironment; cardRoute: 'chargx' | 'store'; chargxKey?: string }
   | { ok: false; reason: string }
@@ -64,19 +69,22 @@ export function checkoutSettings(
 ): CheckoutSettings {
   if (!ordersAllowed(environment)) return { ok: false, reason: `no orders in ${environment}` }
   if (brand === 'pcr') {
+    // PCR's developer hasn't opened orders from the live app yet (November 2026).
+    if (environment === 'production') return { ok: false, reason: 'Peptides CR orders are not open in production yet' }
     const partnerKey = env.PCR_PARTNER_KEY
     const signingSecret = env.PCR_SIGNING_SECRET
     if (!partnerKey || !signingSecret) return { ok: false, reason: 'PCR_PARTNER_KEY / PCR_SIGNING_SECRET are not set' }
-    if (environment !== 'production' && !partnerKey.startsWith('pk_sandbox_')) {
+    if (!partnerKey.startsWith('pk_sandbox_')) {
       return { ok: false, reason: 'PCR_PARTNER_KEY is not a sandbox key' }
     }
     return { ok: true, brand, partnerKey, signingSecret }
   }
+  if (environment === 'production') return { ok: true, brand, environment, cardRoute: 'store' }
   return {
     ok: true,
     brand,
     environment,
-    cardRoute: environment === 'production' ? 'store' : 'chargx',
+    cardRoute: 'chargx',
     ...(env.CHARGX_PUBLISHABLE_KEY ? { chargxKey: env.CHARGX_PUBLISHABLE_KEY } : {}),
   }
 }
@@ -583,9 +591,8 @@ const UPD_CARD_URL = 'https://www.usapeptidedepot.com/api/checkout/card'
  * with `{ data: { paymentUrl, orderNumber, mode } }`. UPD's server holds the payment key.
  *
  * UPD's developer (20 November 2026): this route is for the live app only and charges REAL cards (`mode:
- * "live"`). It is the production card route (checkoutSettings), and production takes no orders until this code
- * has a live mode. A link whose `mode` doesn't match the environment (`live` in production, `sandbox` anywhere
- * else) is never handed to the customer.
+ * "live"`). It is the production card route (checkoutSettings), and only there. A link whose `mode` doesn't match
+ * the environment (`live` in production, `sandbox` anywhere else) is never handed to the customer.
  */
 export async function startUpdCardPayment(
   fetchFn: FetchLike,

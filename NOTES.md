@@ -3063,3 +3063,26 @@ store's site).
 **Rolling back is not a plain redeploy of the old build.** Saved data moves to schema version 30, which the
 old app cannot open, so anyone who has already opened the new version would see it fail. Fix forward, or ask
 for a plan before rolling back.
+
+## Live UPD orders in production (27 November 2026, on `staging`)
+
+The user asked for live orders in this release, without testing with real money. Production (`main`) now takes
+UPD orders: `ordersAllowed` is true everywhere but PR previews. `checkoutSettings` gives UPD `cardRoute: 'store'`
+in production: the order goes to UPD's `POST /api/orders` with the customer's token, then UPD's own
+`/api/checkout/card` (real cards, `mode: "live"`; any other mode is refused). Production ignores
+`CHARGX_PUBLISHABLE_KEY`. Peptides CR stays refused in production ("not open yet") until its developer opens app
+orders and sign-in. Staging is unchanged (sandbox ChargX, sandbox PCR key).
+
+**Paid status.** UPD's live payments run on UPD's live ChargX store, so the user adds our webhook there
+(`https://app.usapeptidedepot.com/api/chargx-webhook`, `payment.succeeded`) and puts its secret in
+`CHARGX_WEBHOOK_SECRET` under Production. The handler finds the `USP-…` number (`external_order_id` first, then by
+shape). Not yet seen: whether UPD's live payment requests carry it. If the first live order stays "Waiting for
+payment", the function log line `payment.succeeded without a USP- order number; fields: …` shows where it is. The
+live store also reports website payments; they're recorded and never asked about. After paying, the form returns
+to wherever UPD's route sends it (not our `/pay-return.html`), so the payment sheet doesn't close by itself; the
+customer closes it and the status follows the webhook.
+
+**Checked:** typecheck, lint, 612 tests, including the production path: order → UPD card route, never the ChargX
+sandbox, and a sandbox-mode link refused. Not checked end to end: a real live payment (no real-money tests, by
+the user's choice). The first real customer order is the first live run, so watch the function log then. No
+schema change since `main`, so rolling back is a plain redeploy.

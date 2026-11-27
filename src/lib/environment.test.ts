@@ -11,10 +11,10 @@ describe('environmentFromContext', () => {
     expect(environmentFromContext('Production')).toBe('development')
   })
 
-  it('allows orders only on staging and locally', () => {
+  it('allows orders everywhere but a pull-request preview', () => {
+    expect(ordersAllowed('production')).toBe(true)
     expect(ordersAllowed('staging')).toBe(true)
     expect(ordersAllowed('development')).toBe(true)
-    expect(ordersAllowed('production')).toBe(false)
     expect(ordersAllowed('preview')).toBe(false)
   })
 })

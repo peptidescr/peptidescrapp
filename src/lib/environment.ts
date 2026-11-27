@@ -4,7 +4,7 @@
  * functions as `context.deploy.context` (CONTEXT isn't available to functions at runtime); both can be
  * `production`, `branch-deploy`, `deploy-preview` or `dev`, and none at all for a plain local run.
  *
- *   production  the live site (`main`). No orders until the code has a live mode; no test account.
+ *   production  the live site (`main`). Live orders (UPD only for now; see checkoutSettings); no test account.
  *   staging     branch deploys (the `staging` branch). Orders with sandbox credentials; the test account.
  *   preview     pull-request deploy previews. No orders, so a preview can't send orders to a store's staff.
  *   development a local run. Orders only through the local mock store (STORE_CHECKOUT_MOCK=1).
@@ -21,7 +21,7 @@ export function environmentFromContext(context: string | undefined): AppEnvironm
   return 'development'
 }
 
-/** Whether orders may be placed here at all. Production waits for a live mode, which is a code change. */
+/** Whether orders may be placed here at all: everywhere but a pull-request preview. Which brands, and with which credentials, is checkoutSettings'. */
 export function ordersAllowed(environment: AppEnvironment): boolean {
-  return environment === 'staging' || environment === 'development'
+  return environment !== 'preview'
 }

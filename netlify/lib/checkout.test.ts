@@ -236,6 +236,29 @@ describe('UPD orders and their card payment', () => {
     expect(checkoutSettings('upd', UPD_PAY_ENV, 'staging')).toMatchObject({ ok: true, cardRoute: 'chargx' })
   })
 
+  it("in production places the live order and starts the payment on UPD's own card route, never the ChargX sandbox", async () => {
+    const net = routes({
+      'https://www.usapeptidedepot.com/api/orders': () =>
+        Response.json({ data: { order: { orderNumber: 'USP-31', grandTotal: 50 }, payment: { token: 'pay-token' } } }, { status: 201 }),
+      'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { paymentUrl: FORM, orderNumber: 'USP-31', mode: 'live' } }),
+      [CHARGX]: () => Response.json({ payment_request: { checkout_url: FORM, isProduction: false } }),
+    })
+    const res = await handleOrderRequest(post(updInput()), 'upd', UPD_PAY_ENV, 'production', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, orderNumber: 'USP-31', paymentUrl: FORM, embedUrl: FORM })
+    expect(net.calls.map((c) => c.url)).toEqual(['https://www.usapeptidedepot.com/api/orders', 'https://www.usapeptidedepot.com/api/checkout/card'])
+    expect(JSON.parse(net.calls[1]!.body!)).toEqual({ orderNumber: 'USP-31', token: 'pay-token', method: 'card' })
+
+    // A sandbox link from UPD's route in production is never handed on; the order still stands.
+    const sandbox = routes({
+      'https://www.usapeptidedepot.com/api/orders': () => Response.json({ data: { order: { orderNumber: 'USP-32', grandTotal: 50 }, payment: { token: 't' } } }),
+      'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { paymentUrl: FORM, mode: 'sandbox' } }),
+    })
+    const body = (await (await handleOrderRequest(post(updInput()), 'upd', UPD_PAY_ENV, 'production', sandbox.fetchFn)).json()) as Record<string, unknown>
+    expect(body).toMatchObject({ ok: true, orderNumber: 'USP-32' })
+    expect(body.paymentUrl).toBeUndefined()
+  })
+
   it("hands on a link from UPD's card route only when its mode matches the environment, and only on the store or ChargX", async () => {
     const card = (data: Record<string, unknown>) =>
       routes({ 'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { orderNumber: 'USP-21', ...data } }) })
@@ -309,14 +332,26 @@ describe('Peptides CR payment page and consent', () => {
 })
 
 describe('checkoutSettings', () => {
-  it('takes orders only on staging and locally: never in production (no live mode yet) or a PR preview', () => {
+  it('takes orders on staging and locally, never in a PR preview', () => {
     for (const brand of ['pcr', 'upd'] as const) {
       const env = brand === 'pcr' ? PCR_ENV : UPD_ENV
       expect(checkoutSettings(brand, env, 'staging').ok).toBe(true)
       expect(checkoutSettings(brand, env, 'development').ok).toBe(true)
-      expect(checkoutSettings(brand, env, 'production')).toEqual({ ok: false, reason: 'no orders in production' })
       expect(checkoutSettings(brand, env, 'preview')).toEqual({ ok: false, reason: 'no orders in preview' })
     }
+  })
+
+  it("in production takes UPD's live orders through UPD's own card route, and no Peptides CR orders yet", () => {
+    // A sandbox ChargX key left under Production is never used there.
+    expect(checkoutSettings('upd', { ...UPD_ENV, CHARGX_PUBLISHABLE_KEY: 'pk-test-not-real' }, 'production')).toEqual({
+      ok: true,
+      brand: 'upd',
+      environment: 'production',
+      cardRoute: 'store',
+    })
+    expect(checkoutSettings('upd', {}, 'production')).toMatchObject({ ok: true, cardRoute: 'store' })
+    expect(checkoutSettings('pcr', PCR_ENV, 'production')).toEqual({ ok: false, reason: 'Peptides CR orders are not open in production yet' })
+    expect(checkoutSettings('pcr', { ...PCR_ENV, PCR_PARTNER_KEY: 'pk_live_test-not-real' }, 'production').ok).toBe(false)
   })
 
   it('needs both PCR keys, and refuses a partner key that is not a sandbox key, without showing it', () => {
@@ -328,8 +363,9 @@ describe('checkoutSettings', () => {
 
   it('ignores the old switches: only the environment decides', () => {
     const old = { STORE_CHECKOUT: 'sandbox', UPD_LIVE_ORDERS_OK: 'true', UPD_CARD_PAYMENT: 'store' }
-    expect(checkoutSettings('upd', old, 'production').ok).toBe(false)
+    expect(checkoutSettings('upd', old, 'production')).toMatchObject({ ok: true, cardRoute: 'store' })
     expect(checkoutSettings('upd', old, 'staging')).toMatchObject({ ok: true, cardRoute: 'chargx' })
+    expect(checkoutSettings('pcr', { ...PCR_ENV, ...old }, 'production').ok).toBe(false)
   })
 })
 
@@ -583,7 +619,7 @@ describe('handleOrderRequest', () => {
     const store = fakeStore(() => Response.json({}))
     expect((await handleOrderRequest(post(pcrInput()), 'pcr', {}, 'staging', store.fetchFn)).status).toBe(503)
     expect((await handleOrderRequest(post(pcrInput()), 'pcr', { ...PCR_ENV, PCR_PARTNER_KEY: 'pk_live_x' }, 'staging', store.fetchFn)).status).toBe(503)
-    expect((await handleOrderRequest(post(updInput()), 'upd', UPD_ENV, 'production', store.fetchFn)).status).toBe(503)
+    expect((await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'production', store.fetchFn)).status).toBe(503)
     expect((await handleOrderRequest(post(pcrInput()), 'pcr', PCR_ENV, 'preview', store.fetchFn)).status).toBe(503)
     expect((await handleOrderRequest(post(pcrInput({ researchUseAck: false })), 'pcr', PCR_ENV, 'staging', store.fetchFn)).status).toBe(400)
     expect((await handleOrderRequest(post('{not json'), 'pcr', PCR_ENV, 'staging', store.fetchFn)).status).toBe(400)

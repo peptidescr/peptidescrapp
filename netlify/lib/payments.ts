@@ -14,8 +14,11 @@
  * event confirms the shape, an event without one logs its field names (never
  * their values) so it can be read off the function log.
  *
- * Needs CHARGX_WEBHOOK_SECRET in the site's environment: the sandbox webhook's
- * secret, sent by the store once the webhook exists.
+ * Needs CHARGX_WEBHOOK_SECRET in the site's environment, per deploy context: the
+ * secret of our webhook on the sandbox ChargX store (staging), or on UPD's live
+ * ChargX store (production, where UPD's own /api/checkout/card starts the
+ * payment). The live store also reports the website's payments; they are
+ * recorded the same way and never asked about.
  */
 import { verifyChargxWebhook } from './signing.ts'
 import type { CatalogueBrand } from './catalogue.ts'
