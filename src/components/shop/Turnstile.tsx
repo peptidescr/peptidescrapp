@@ -74,7 +74,9 @@ export function TurnstileWidget({ action, onToken, resetKey }: { action: 'signup
             tokenHandler.current(token)
           },
           'expired-callback': () => tokenHandler.current(null),
-          'error-callback': () => {
+          // Cloudflare's code says why (e.g. 110200: this address isn't listed on the key; 110100/400020: the key is wrong).
+          'error-callback': (code?: string) => {
+            console.warn(`turnstile: error ${code ?? 'unknown'}`)
             setFailed(true)
             tokenHandler.current(null)
           },
