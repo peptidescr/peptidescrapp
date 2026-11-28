@@ -301,6 +301,8 @@ export interface PlacedOrder {
   paymentUrl?: string
   totals?: OrderTotals
   paid?: boolean
+  /** The in-app payment form said the payment went through; "Paid" waits for the store (or webhook) to confirm it. */
+  paymentSent?: boolean
   /** What was ordered (references and quantities): "Your usual" on Home offers it again. Absent on orders from before it was kept. */
   lines?: CartLine[]
   /** ChargX's form for this order, shown inside the app. */
@@ -340,6 +342,7 @@ function readPlacedOrder(raw: unknown): PlacedOrder | null {
     ...(embeddableUrl(raw.embedUrl) ? { embedUrl: embeddableUrl(raw.embedUrl) } : {}),
     totals: readTotals(raw.totals),
     paid: raw.paid === true,
+    ...(raw.paymentSent === true ? { paymentSent: true } : {}),
     ...(raw.untracked === true ? { untracked: true } : {}),
     ...(lines.length > 0 ? { lines } : {}),
     ...(typeof raw.account === 'string' && accountKey(raw.account) ? { account: accountKey(raw.account) } : {}),
@@ -390,6 +393,19 @@ function keepInHistory(order: PlacedOrder): void {
   } catch {
     // Storage unavailable: the list lasts this visit only.
   }
+}
+
+/** Records that the payment form said this order's payment went through (so "Pay now" isn't offered again). */
+export function markPaymentSent(orderNumber: string): void {
+  const last = loadPlacedOrder()
+  if (last?.orderNumber === orderNumber) savePlacedOrder({ ...last, paymentSent: true })
+  const kept = loadOrderHistory().find((o) => o.orderNumber === orderNumber)
+  if (kept && !kept.paymentSent) keepInHistory({ ...kept, paymentSent: true })
+}
+
+/** Whether the payment form said this order's payment went through. */
+export function paymentSentFor(orderNumber: string): boolean {
+  return loadOrderHistory().some((o) => o.orderNumber === orderNumber && o.paymentSent === true)
 }
 
 /** Records that an order was paid: on the last order (if it's that one) and in the list. */

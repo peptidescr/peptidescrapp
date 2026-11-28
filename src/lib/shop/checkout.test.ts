@@ -13,7 +13,9 @@ import {
   loadPlacedOrder,
   loadSavedCustomer,
   markOrderPaid,
+  markPaymentSent,
   MAX_KEPT_ORDERS,
+  paymentSentFor,
   placeOrder,
   readOrderResponse,
   saveCustomer,
@@ -225,6 +227,16 @@ describe('the last order and the customer, kept on the phone', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const placed = { orderNumber: 'USP-1', placedAt: '2026-10-20T15:00:00.000Z', paymentMethod: 'card' as const }
+
+  it('remembers that a payment was sent, on the last order and in the list', () => {
+    stubStorage()
+    savePlacedOrder(placed)
+    expect(paymentSentFor('USP-1')).toBe(false)
+    markPaymentSent('USP-1')
+    expect(paymentSentFor('USP-1')).toBe(true)
+    expect(loadPlacedOrder()?.paymentSent).toBe(true)
+    expect(paymentSentFor('USP-2')).toBe(false)
+  })
 
   it('keeps what was ordered, and reads an order from before that was kept as having no lines', () => {
     const data = stubStorage()

@@ -13,6 +13,8 @@ import { MAX_LINE_QTY, viewCart, type CartSource } from '../../lib/shop/cart'
 import { formatPrice, type ShopProduct } from '../../lib/shop/catalogue'
 import {
   accountKey,
+  markPaymentSent,
+  paymentSentFor,
   arriveByDate,
   cleanPromoCode,
   emptyCheckoutForm,
@@ -872,10 +874,14 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
   const bank = order.paymentMethod === 'sinpe' || order.paymentMethod === 'bank_transfer'
   // The in-app payment form, and what it came back with (paid, or cancelled).
   const [paying, setPaying] = useState(false)
-  const [returned, setReturned] = useState<'success' | 'cancel' | null>(null)
+  // Read afresh each time the order opens: a payment sent earlier is still being confirmed.
+  const [returned, setReturned] = useState<'success' | 'cancel' | null>(() => (order.paymentSent || paymentSentFor(order.orderNumber) ? 'success' : null))
   // A payment can be made from the store's link or ChargX's form shown inside the app (either one is enough).
   const hasPaymentLink = order.paymentUrl !== undefined || order.embedUrl !== undefined
   const needsPayment = payOnPage && hasPaymentLink && !paid
+  // The payment form said it went through: confirming it now, so no "Pay now" (nor "Pay now to confirm it").
+  const sent = needsPayment && returned === 'success'
+  const offerPay = needsPayment && !sent
   // Waiting for the payment only where this site hears of it (a card, with its webhook set up).
   const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked
   // The store's total is 0 only when its rewards covered the whole order (it then asks for no payment).
@@ -898,13 +904,18 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
           <p className="mt-1 text-xs text-muted-foreground">{t('checkout.keepNumber')}</p>
         </div>
         {order.totals && <TotalsList totals={order.totals} locale={locale} />}
-        <p aria-live="polite" className="text-sm leading-relaxed text-foreground">
+        <p aria-live="polite" className="text-sm leading-relaxed text-foreground empty:hidden">
           {nothingToPay
             ? t('checkout.nothingToPay', { store: BRAND.store.name })
             : !payOnPage
             ? t('checkout.whatsappNext')
             : paid
               ? t('checkout.paid', { store: BRAND.store.name })
+              : sent
+                ? // Waiting: the spinner line below says "Payment sent. Confirming it…"; else the store emails.
+                  waiting
+                  ? null
+                  : t('checkout.paymentSent', { store: BRAND.store.name })
               : hasPaymentLink
                 ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store: BRAND.store.name })
                 : t('checkout.noPaymentLink', { store: BRAND.store.name })}
@@ -921,7 +932,7 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
         {needsPayment && returned === 'cancel' && <p className="text-sm text-muted-foreground">{t('checkout.paymentCancelled')}</p>}
       </SheetBody>
       <Footer>
-        {needsPayment &&
+        {offerPay &&
           (order.embedUrl ? (
             <Button fullWidth onClick={() => setPaying(true)}>
               {t('checkout.payNow')}
@@ -932,7 +943,7 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
               {t('checkout.payNow')}
             </a>
           ))}
-        <Button fullWidth variant={needsPayment ? 'ghost' : 'primary'} onClick={onDone}>
+        <Button fullWidth variant={offerPay ? 'ghost' : 'primary'} onClick={onDone}>
           {t('checkout.done')}
         </Button>
       </Footer>
@@ -946,6 +957,7 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
           onReturn={(result) => {
             setPaying(false)
             setReturned(result)
+            if (result === 'success') markPaymentSent(order.orderNumber)
           }}
         />
       )}

@@ -1084,6 +1084,7 @@
     "consentSms": "Mandame mensajes de texto con novedades y ofertas de {{store}}",
     "consentCall": "{{store}} puede llamarme sobre mi pedido y ofertas",
     "confirmingPayment": "Pago enviado. Confirmándolo…",
+    "paymentSent": "Pago enviado. {{store}} te manda el recibo por correo cuando se confirme.",
     "paymentCancelled": "Pago cancelado. Podés pagar cuando quieras desde acá.",
     "securePayment": "Pago seguro",
     "securePaymentNote": "La tarjeta se escribe en la página del proveedor de pagos, nunca en la app.",

@@ -1084,6 +1084,7 @@
     "consentSms": "Text me updates and offers from {{store}}",
     "consentCall": "{{store}} may call me about my order and offers",
     "confirmingPayment": "Payment sent. Confirming it…",
+    "paymentSent": "Payment sent. {{store}} will email your receipt once it goes through.",
     "paymentCancelled": "Payment cancelled. You can pay any time from here.",
     "securePayment": "Secure payment",
     "securePaymentNote": "Your card is typed on the payment provider’s page, never in the app.",
