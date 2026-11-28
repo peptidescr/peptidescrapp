@@ -7,8 +7,9 @@ import { SectionLabel } from '@/components/ui/section-label'
 import { Stepper } from '@/components/ui/stepper'
 import { MAX_LINE_QTY, useLocalCart, viewCart } from '../../lib/shop/cart'
 import { formatPrice, useShopCatalogue } from '../../lib/shop/catalogue'
-import { loadPlacedOrder, type PlacedOrder } from '../../lib/shop/checkout'
+import { accountKey, usualOrderFor, type PlacedOrder } from '../../lib/shop/checkout'
 import { useStoreAccount } from '../../lib/store/account'
+import { useStoreCustomer } from '../../lib/store/session'
 import { pointsEarnedFor } from '../../lib/store/loyaltyView'
 import type { Locale } from '../../lib/units'
 import { CheckoutSheet, Thumb } from './CheckoutSheet'
@@ -20,16 +21,22 @@ import { CheckoutSheet, Thumb } from './CheckoutSheet'
  * Shop's cart is never touched. Prices are today's shelf prices, and the store
  * prices the order itself.
  *
- * Shown only where the site takes orders in the app and this phone has placed
- * one (the lines are kept from the order onward); until accounts exist, the
- * phone's own memory is the only "order history" there is.
+ * Shown only where the site takes orders in the app, to a signed-in customer
+ * who has placed one in the app on this phone: their own latest order (orders
+ * are kept with the account that placed them). Never ordered: no card at all.
  */
 export function YourUsual() {
+  const email = accountKey(useStoreCustomer()?.email)
+  // A different customer starts afresh (their own usual, their own quantities).
+  return email ? <UsualFor key={email} email={email} /> : null
+}
+
+function UsualFor({ email }: { email: string }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language as Locale
   const catalogue = useShopCatalogue(BRAND.id)
   const account = useStoreAccount()
-  const [usual, setUsual] = useState<PlacedOrder | null>(() => loadPlacedOrder())
+  const [usual, setUsual] = useState<PlacedOrder | null>(() => usualOrderFor(email))
   const cart = useLocalCart(usual?.lines ?? [])
   const [open, setOpen] = useState(false)
   // A new key gives the sheet a fresh start (its first step depends on what the phone remembers).

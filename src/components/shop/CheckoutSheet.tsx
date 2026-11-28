@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { MAX_LINE_QTY, viewCart, type CartSource } from '../../lib/shop/cart'
 import { formatPrice, type ShopProduct } from '../../lib/shop/catalogue'
 import {
+  accountKey,
   arriveByDate,
   cleanPromoCode,
   emptyCheckoutForm,
@@ -164,6 +165,7 @@ export function CheckoutSheet({
         ...(result.paymentUrl && !result.paymentTracked ? { untracked: true } : {}),
         totals: result.totals,
         lines,
+        ...(accountKey(customer?.email) ? { account: accountKey(customer?.email) } : {}),
       }
       // The store's balance changed (points and credit spent): read it again.
       if (store) void refreshStoreRewards({ force: true, customer })

@@ -307,6 +307,17 @@ export interface PlacedOrder {
   embedUrl?: string
   /** The site can't hear when this order is paid (no webhook there): the app doesn't wait for it; the store emails. */
   untracked?: boolean
+  /**
+   * The signed-in customer's email (lower-case) when it was placed. "Your usual" and the phone's Orders list show only
+   * the signed-in customer's own orders; older orders without it belong to nobody and aren't shown there.
+   */
+  account?: string
+}
+
+/** How an account is kept on an order: its email, trimmed and lower-case. */
+export function accountKey(email: string | undefined | null): string | undefined {
+  const key = email?.trim().toLowerCase()
+  return key && key.includes('@') && key.length <= 254 ? key : undefined
 }
 
 function readMethod(value: unknown): PaymentMethod {
@@ -331,6 +342,7 @@ function readPlacedOrder(raw: unknown): PlacedOrder | null {
     paid: raw.paid === true,
     ...(raw.untracked === true ? { untracked: true } : {}),
     ...(lines.length > 0 ? { lines } : {}),
+    ...(typeof raw.account === 'string' && accountKey(raw.account) ? { account: accountKey(raw.account) } : {}),
   }
 }
 
@@ -357,6 +369,17 @@ export function loadOrderHistory(): PlacedOrder[] {
   const last = loadPlacedOrder()
   if (last && !list.some((o) => o.orderNumber === last.orderNumber)) list.push(last)
   return list.sort((a, b) => Date.parse(b.placedAt) - Date.parse(a.placedAt)).slice(0, MAX_KEPT_ORDERS)
+}
+
+/** The orders this customer placed in the app on this phone, newest first; none when signed out. */
+export function loadOrderHistoryFor(email: string | undefined | null): PlacedOrder[] {
+  const key = accountKey(email)
+  return key ? loadOrderHistory().filter((o) => o.account === key) : []
+}
+
+/** "Your usual": this customer's latest order placed in the app on this phone that kept its lines; null if none. */
+export function usualOrderFor(email: string | undefined | null): PlacedOrder | null {
+  return loadOrderHistoryFor(email).find((o) => o.lines !== undefined && o.lines.length > 0) ?? null
 }
 
 /** Puts an order in the list (replacing an older copy of it), newest first. */

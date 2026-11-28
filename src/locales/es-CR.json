@@ -1126,7 +1126,6 @@
     "done": "Sesión iniciada",
     "forgot": "¿Olvidaste la contraseña?",
     "create": "Crear una cuenta",
-    "sameAccount": "Es la misma cuenta del sitio web de {{store}}. Creala o cambiá la contraseña ahí.",
     "problem": {
       "wrong": "Ese correo y esa contraseña no coinciden. Revisalos y probá de nuevo.",
       "unconfirmed": "Primero confirmá tu correo: abrí el enlace que te mandó {{store}} y después entrá.",
@@ -1145,7 +1144,6 @@
       "signup": "La misma cuenta sirve en el sitio web de {{store}} y en esta app.",
       "recover": "Te mandamos por correo un enlace para elegir una contraseña nueva."
     },
-    "sameAccountInApp": "Es la misma cuenta del sitio web de {{store}}.",
     "fullName": "Nombre completo",
     "phoneOptional": "Teléfono (opcional)",
     "newPassword": "Contraseña",

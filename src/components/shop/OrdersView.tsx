@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
 import { formatPrice } from '../../lib/shop/catalogue'
-import { loadOrderHistory, type PlacedOrder } from '../../lib/shop/checkout'
+import { loadOrderHistoryFor, type PlacedOrder } from '../../lib/shop/checkout'
 import { useStoreOrders, type StoreOrder } from '../../lib/shop/storeOrders'
+import { useStoreCustomer } from '../../lib/store/session'
 import type { Locale } from '../../lib/units'
 
 /** The store's statuses the app has words for (UPD's admin list, November 2026); any other is shown as sent. */
@@ -22,9 +23,10 @@ const KNOWN_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered',
 export function OrdersView({ locale, version, onOpenOrder }: { locale: Locale; version: number; onOpenOrder: (order: PlacedOrder) => void }) {
   const { t } = useTranslation()
   const store = useStoreOrders()
-  // Read again whenever an order is placed (version) — the list lives on the phone.
+  const email = useStoreCustomer()?.email
+  // The signed-in customer's own orders from this phone, read again whenever an order is placed (version).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const local = useMemo(() => loadOrderHistory(), [version])
+  const local = useMemo(() => loadOrderHistoryFor(email), [version, email])
   const [openStore, setOpenStore] = useState<StoreOrder | null>(null)
   const date = (iso: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso))
 

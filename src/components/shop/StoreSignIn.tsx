@@ -159,9 +159,6 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
           </>
         )}
       </div>
-      <p className="text-center text-xs leading-relaxed text-muted-foreground">
-        {t(IN_APP_ACCOUNT_FORMS ? 'signIn.sameAccountInApp' : 'signIn.sameAccount', { store: BRAND.store.name })}
-      </p>
     </form>
   )
 }

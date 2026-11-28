@@ -9,6 +9,7 @@ import {
   firstInvalidField,
   forgetSavedCustomer,
   loadOrderHistory,
+  loadOrderHistoryFor,
   loadPlacedOrder,
   loadSavedCustomer,
   markOrderPaid,
@@ -18,6 +19,7 @@ import {
   saveCustomer,
   savePlacedOrder,
   type CheckoutForm,
+  usualOrderFor,
   type PlacedOrder,
 } from './checkout'
 
@@ -232,6 +234,18 @@ describe('the last order and the customer, kept on the phone', () => {
     expect(loadPlacedOrder()).toEqual({ ...placed, paid: false, paymentUrl: undefined, totals: undefined })
     data.set('shop-last-order-v1', JSON.stringify({ ...placed, lines: [{ ref: 'x', qty: 0 }] }))
     expect(loadPlacedOrder()?.lines).toBeUndefined()
+  })
+
+  it("offers as Your usual only the signed-in customer's own latest order with lines", () => {
+    stubStorage()
+    savePlacedOrder({ ...placed, orderNumber: 'USP-OLD', lines: [{ ref: 'bpc', qty: 5 }] })
+    savePlacedOrder({ ...placed, orderNumber: 'USP-A', placedAt: '2026-10-21T15:00:00.000Z', account: 'a@example.com', lines: [{ ref: 'ghk', qty: 1 }] })
+    savePlacedOrder({ ...placed, orderNumber: 'USP-B', placedAt: '2026-10-22T15:00:00.000Z', account: 'b@example.com', lines: [{ ref: 'bpc', qty: 2 }] })
+    expect(usualOrderFor(' A@Example.com ')?.orderNumber).toBe('USP-A')
+    expect(usualOrderFor('new@example.com')).toBeNull()
+    expect(usualOrderFor(undefined)).toBeNull()
+    expect(loadOrderHistoryFor('b@example.com').map((o) => o.orderNumber)).toEqual(['USP-B'])
+    expect(loadOrderHistoryFor(null)).toEqual([])
   })
 
   const jane: CheckoutForm = { ...emptyCheckoutForm('upd'), name: 'Jane Doe', phone: '(405) 555-0134', email: 'j@example.com', line1: '12 Main St', city: 'Austin', region: 'TX', postalCode: '78701', researchUseAck: true }

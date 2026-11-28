@@ -1126,7 +1126,6 @@
     "done": "Signed in",
     "forgot": "Forgot password?",
     "create": "Create an account",
-    "sameAccount": "It’s the same account as on the {{store}} website. Create one or reset your password there.",
     "problem": {
       "wrong": "That email and password don’t match. Check them and try again.",
       "unconfirmed": "Confirm your email first: open the link {{store}} emailed you, then sign in.",
@@ -1145,7 +1144,6 @@
       "signup": "The same account works on the {{store}} website and in this app.",
       "recover": "We’ll email you a link to choose a new password."
     },
-    "sameAccountInApp": "It’s the same account as on the {{store}} website.",
     "fullName": "Full name",
     "phoneOptional": "Phone (optional)",
     "newPassword": "Password",

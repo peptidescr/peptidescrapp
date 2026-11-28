@@ -15,7 +15,7 @@ import { EmptyState } from '../components/EmptyState'
 import { CheckoutSheet, OrderResult } from '../components/shop/CheckoutSheet'
 import { OrdersView } from '../components/shop/OrdersView'
 import { addToCart, MAX_LINE_QTY, useGlobalCart, viewCart } from '../lib/shop/cart'
-import { loadPlacedOrder, type PlacedOrder } from '../lib/shop/checkout'
+import { accountKey, loadPlacedOrder, type PlacedOrder } from '../lib/shop/checkout'
 import { useOrderPaid } from '../lib/shop/useOrderPaid'
 import {
   categoriesOf,
@@ -26,6 +26,7 @@ import {
   useShopCatalogue,
   type ShopProduct,
 } from '../lib/shop/catalogue'
+import { useStoreCustomer } from '../lib/store/session'
 import type { Locale } from '../lib/units'
 
 /** Below this many units, the card says how many are left. */
@@ -58,6 +59,10 @@ export function ShopScreen() {
   // The order whose "Order placed" sheet is open: the last one (from the card at the top) or one from Orders.
   const [shownOrder, setShownOrder] = useState<PlacedOrder | null>(null)
   const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(() => recentOrder(loadPlacedOrder()))
+  // The last-order card is the signed-in customer's own order only (another account's, or one from before orders kept
+  // their account, isn't shown).
+  const customerKey = accountKey(useStoreCustomer()?.email)
+  const ownLastOrder = lastOrder && customerKey !== undefined && lastOrder.account === customerKey ? lastOrder : null
   const [view, setView] = useState<'products' | 'orders'>('products')
   // Bumped when an order is placed, so Orders reads the phone's list again.
   const [ordersVersion, setOrdersVersion] = useState(0)
@@ -98,7 +103,7 @@ export function ShopScreen() {
 
       {view === 'products' && (
       <>
-      {lastOrder && <LastOrderCard order={lastOrder} onOpen={() => setShownOrder(lastOrder)} />}
+      {ownLastOrder && <LastOrderCard order={ownLastOrder} onOpen={() => setShownOrder(ownLastOrder)} />}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="relative block sm:flex-1">
