@@ -46,7 +46,7 @@ function loadTurnstile(): Promise<TurnstileApi> {
   return loading
 }
 
-export function TurnstileWidget({ action, onToken, resetKey }: { action: 'signup' | 'recover'; onToken: (token: string | null) => void; resetKey: number }) {
+export function TurnstileWidget({ action, onToken, resetKey }: { action: 'signup' | 'recover' | 'login'; onToken: (token: string | null) => void; resetKey: number }) {
   const { t, i18n } = useTranslation()
   const container = useRef<HTMLDivElement>(null)
   const widget = useRef<string | null>(null)

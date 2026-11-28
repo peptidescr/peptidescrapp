@@ -75,15 +75,20 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
   const [password, setPassword] = useState('')
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<Exclude<SignInResult, 'ok'> | null>(null)
-  const canSend = email.trim().includes('@') && password.length > 0 && !sending
+  // PCR's Supabase has captcha on for sign-in: the Turnstile check's token goes with the password (one per try).
+  const captcha = BRAND.store.captchaOnSignIn
+  const [token, setToken] = useState<string | null>(null)
+  const [resetKey, setResetKey] = useState(0)
+  const canSend = email.trim().includes('@') && password.length > 0 && !sending && (!captcha || token !== null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!canSend) return
     setSending(true)
     setProblem(null)
-    const result = await signInStore(email, password)
+    const result = await signInStore(email, password, captcha ? (token ?? undefined) : undefined)
     setSending(false)
+    if (captcha && result !== 'ok') setResetKey((k) => k + 1)
     if (result === 'ok') {
       toast.success(t('signIn.done'))
       onDone()
@@ -125,6 +130,7 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
           }}
         />
       </label>
+      {captcha && <TurnstileWidget action="login" onToken={setToken} resetKey={resetKey} />}
       {problem && <Problem>{t(`signIn.problem.${problem}`, { store: BRAND.store.name })}</Problem>}
       <Button type="submit" fullWidth disabled={!canSend}>
         {sending && <Loader2 className="animate-spin" />}

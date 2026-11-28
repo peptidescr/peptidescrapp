@@ -3148,3 +3148,12 @@ data left on phones is inert.
 
 **Checked:** typecheck, lint, 611 tests for UPD, 610 of 611 for PCR (the old `brands.test` failure), both brands
 build with no test-account code in the bundle. Not clicked through in a browser.
+
+## Peptides CR sign-in sends a Turnstile token (28 November 2026, on `staging`)
+
+PCR's developer: PCR's Supabase has captcha on for sign-in, so a sign-in without a token is refused
+(`captcha_failed`; the app showed it as "email and password don't match"). PCR's sign-in form now shows the Turnstile
+check (same site key as sign-up/reset, `VITE_TURNSTILE_SITE_KEY`, action `login`) and sends
+`signInWithPassword({ email, password, options: { captchaToken } })`; a failed try resets the check (one token per
+try). `captcha_failed` now has its own message. Per store: `BRAND.store.captchaOnSignIn` (PCR true, UPD false: UPD's
+sign-in is unchanged). The Turnstile widget logs Cloudflare's error code to the console (`turnstile: error <code>`).

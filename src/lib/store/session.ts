@@ -40,7 +40,7 @@ export interface StoreCustomer {
   name?: string
 }
 
-export type SignInResult = 'ok' | 'wrong' | 'unconfirmed' | 'busy' | 'offline' | 'failed'
+export type SignInResult = 'ok' | 'wrong' | 'unconfirmed' | 'captcha' | 'busy' | 'offline' | 'failed'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -62,6 +62,8 @@ export function signInResultFor(error: { code?: string; status?: number; name?: 
   if (!error) return 'ok'
   if (!online) return 'offline'
   if (error.code === 'email_not_confirmed') return 'unconfirmed'
+  // The store's captcha refused (or got no) Turnstile token: PCR has captcha on for sign-in.
+  if (error.code === 'captcha_failed') return 'captcha'
   if (error.code === 'invalid_credentials' || error.status === 400) return 'wrong'
   if (error.code === 'over_request_rate_limit' || error.status === 429) return 'busy'
   if (error.name === 'AuthRetryableFetchError' || error.status === 0) return 'offline'
@@ -146,11 +148,12 @@ export function startStoreSession(): void {
     })
 }
 
-export async function signInStore(email: string, password: string): Promise<SignInResult> {
+/** `captchaToken`: the Turnstile token, for a store with captcha on for sign-in (PCR); each token works once. */
+export async function signInStore(email: string, password: string, captchaToken?: string): Promise<SignInResult> {
   if (!STORE_SIGN_IN) return 'failed'
   try {
     const c = await getClient()
-    const { data, error } = await c.auth.signInWithPassword({ email: email.trim(), password })
+    const { data, error } = await c.auth.signInWithPassword({ email: email.trim(), password, ...(captchaToken ? { options: { captchaToken } } : {}) })
     const result = signInResultFor(error, navigator.onLine !== false)
     if (result === 'ok') setCustomer(customerFrom(data.user))
     return result

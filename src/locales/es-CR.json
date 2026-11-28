@@ -1130,6 +1130,7 @@
     "problem": {
       "wrong": "Ese correo y esa contraseña no coinciden. Revisalos y probá de nuevo.",
       "unconfirmed": "Primero confirmá tu correo: abrí el enlace que te mandó {{store}} y después entrá.",
+      "captcha": "La verificación de seguridad no pasó. Esperá a que termine y probá de nuevo.",
       "busy": "Demasiados intentos. Esperá un minuto y probá de nuevo.",
       "offline": "Estás sin conexión. Conectate y probá de nuevo.",
       "failed": "No se pudo entrar en este momento. Probá de nuevo en un rato."

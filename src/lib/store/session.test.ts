@@ -21,6 +21,7 @@ describe('signInResultFor', () => {
     expect(signInResultFor(null)).toBe('ok')
     expect(signInResultFor({ code: 'invalid_credentials', status: 400 })).toBe('wrong')
     expect(signInResultFor({ code: 'email_not_confirmed', status: 400 })).toBe('unconfirmed')
+    expect(signInResultFor({ code: 'captcha_failed', status: 400 })).toBe('captcha')
     expect(signInResultFor({ code: 'over_request_rate_limit', status: 429 })).toBe('busy')
     expect(signInResultFor({ name: 'AuthRetryableFetchError', status: 0 })).toBe('offline')
     expect(signInResultFor({ code: 'unexpected_failure', status: 500 })).toBe('failed')

@@ -1130,6 +1130,7 @@
     "problem": {
       "wrong": "That email and password don’t match. Check them and try again.",
       "unconfirmed": "Confirm your email first: open the link {{store}} emailed you, then sign in.",
+      "captcha": "The security check didn’t go through. Wait for it to finish, then try again.",
       "busy": "Too many tries. Wait a minute, then try again.",
       "offline": "You’re offline. Connect and try again.",
       "failed": "Couldn’t sign in just now. Try again in a moment."
