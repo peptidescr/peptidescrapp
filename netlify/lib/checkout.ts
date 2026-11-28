@@ -654,7 +654,7 @@ export type OrderResponseBody =
    * for it; otherwise the store confirms the payment by email.
    */
   | { ok: true; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string; paymentTracked?: true }
-  | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string }
+  | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
 /** Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
@@ -724,7 +724,7 @@ export async function handleOrderRequest(
       return reply({ ok: false, error: 'refused', message: result.message }, 422)
     }
     if (result.kind === 'unauthorized') return reply({ ok: false, error: 'unauthorized' }, 401)
-    return reply({ ok: false, error: 'unconfirmed' }, 502)
+    return reply({ ok: false, error: 'unconfirmed', reason: result.reason }, 502)
   }
 
   const storeRequest = buildStoreRequest(parsed.request, token)

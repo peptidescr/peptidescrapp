@@ -65,8 +65,12 @@ export type PcrOrderResult =
   /** No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. */
   | { kind: 'refused'; message?: string; field?: string }
   | { kind: 'unauthorized' }
-  /** The order request got no clear answer: it may exist, so the app must not simply retry. */
-  | { kind: 'unconfirmed' }
+  /**
+   * The order request got no clear answer: it may exist, so the app must not simply retry. `reason`: which way, short
+   * and with no customer data (e.g. "pcr-timeout", "pcr-500", "pcr-no-order-number (keys: ok,order)"), sent back in
+   * the reply so a failed try can be diagnosed from the browser.
+   */
+  | { kind: 'unconfirmed'; reason: string }
 
 /** PCR's message for a refusal: a field's message says most, then `message`, then an `error` that is a sentence. */
 function refusalMessage(body: unknown): string | undefined {
@@ -209,8 +213,9 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
       ;({ status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, pricing), ORDER_TIMEOUT_MS))
     } catch (err) {
       // A timeout can land after PCR created the order.
-      console.error('orders: pcr order request failed:', err instanceof Error ? err.name : 'error')
-      return { kind: 'unconfirmed' }
+      const name = err instanceof Error ? err.name : 'error'
+      console.error('orders: pcr order request failed:', name)
+      return { kind: 'unconfirmed', reason: name === 'TimeoutError' ? 'pcr-timeout' : `pcr-request-${name.slice(0, 40)}` }
     }
     if (status === 409 && errorCode(json) === 'price_changed') {
       const fresh = readPricing(payload(json).pricing)
@@ -222,16 +227,19 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     if (failed) return failed
     if (status < 200 || status >= 300) {
       console.error(`orders: pcr order answered ${status}`)
-      return { kind: 'unconfirmed' }
+      return { kind: 'unconfirmed', reason: `pcr-${status}` }
     }
     placed = payload(json)
   }
-  if (!placed) return { kind: 'unconfirmed' }
+  if (!placed) return { kind: 'unconfirmed', reason: 'pcr-no-reply' }
 
   const confirmed = typeof placed.orderNumber === 'string' && /^[A-Za-z0-9-]{3,64}$/.test(placed.orderNumber) ? placed.orderNumber : undefined
   if (!confirmed) {
-    console.error('orders: pcr order reply has no order number')
-    return { kind: 'unconfirmed' }
+    // The reply's top-level field names only (never values), to see where PCR put the order number.
+    const keys = (raw: unknown) => (isRecord(raw) ? Object.keys(raw).slice(0, 12).join(',').replace(/[^A-Za-z0-9_,]/g, '') : typeof raw)
+    const reason = `pcr-no-order-number (keys: ${keys(placed)})`.slice(0, 200)
+    console.error(`orders: ${reason}`)
+    return { kind: 'unconfirmed', reason }
   }
   const total = money(placed.totalUsd) ?? money(quote.totalUsd)
   const result: PcrOrderResult & { kind: 'placed' } = { kind: 'placed', orderNumber: confirmed }

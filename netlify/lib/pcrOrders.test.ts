@@ -157,9 +157,11 @@ describe('placePcrOrder', () => {
       throw new DOMException('timed out', 'TimeoutError')
     }
     expect(await placePcrOrder(pcr(down).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused' })
-    expect(await placePcrOrder(pcr(quote, down).fetchFn, request(), TOKEN)).toEqual({ kind: 'unconfirmed' })
+    expect(await placePcrOrder(pcr(quote, down).fetchFn, request(), TOKEN)).toEqual({ kind: 'unconfirmed', reason: 'pcr-timeout' })
     const broken: Reply = () => new Response('oops', { status: 500 })
-    expect(await placePcrOrder(pcr(quote, broken).fetchFn, request(), TOKEN)).toEqual({ kind: 'unconfirmed' })
+    expect(await placePcrOrder(pcr(quote, broken).fetchFn, request(), TOKEN)).toEqual({ kind: 'unconfirmed', reason: 'pcr-500' })
+    const elsewhere: Reply = () => Response.json({ ok: true, order: { order_number: 'APP-1' } })
+    expect(await placePcrOrder(pcr(quote, elsewhere).fetchFn, request(), TOKEN)).toEqual({ kind: 'unconfirmed', reason: 'pcr-no-order-number (keys: ok,order)' })
   })
 })
 
@@ -193,6 +195,6 @@ describe('handleOrderRequest for Peptides CR', () => {
     const lost: Reply = () => {
       throw new DOMException('timed out', 'TimeoutError')
     }
-    expect(await (await handleOrderRequest(post(input()), 'pcr', {}, 'staging', pcr(quote, lost).fetchFn)).json()).toEqual({ ok: false, error: 'unconfirmed' })
+    expect(await (await handleOrderRequest(post(input()), 'pcr', {}, 'staging', pcr(quote, lost).fetchFn)).json()).toEqual({ ok: false, error: 'unconfirmed', reason: 'pcr-timeout' })
   })
 })
