@@ -97,6 +97,20 @@ describe('the PCR order body', () => {
 })
 
 describe('placePcrOrder', () => {
+  it("places the order under PCR's exact names from the quote, without the gift PCR added", async () => {
+    const named: Reply = () =>
+      Response.json({
+        ...QUOTE,
+        pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }, { product: 'Agua Bacteriostática 3ml (Regalo)', qty: 1, price: 0 }] },
+      })
+    const net = pcr(named, placed())
+    expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
+    expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual([
+      { product: 'GLPTZ 10mg', qty: 2, price: 155 },
+      { product: 'BAC Water 3 ml', qty: 1, price: expect.any(Number) },
+    ])
+  })
+
   it("quotes, then places with the quote's pricing, and hands back PCR's card page", async () => {
     const net = pcr(quote, placed())
     const result = await placePcrOrder(net.fetchFn, request(), TOKEN)

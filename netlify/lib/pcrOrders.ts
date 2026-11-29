@@ -19,9 +19,9 @@
  * real money. The quote is the safe test.
  *
  * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
- * field, so ASSUMED: the name PCR's own site gives a vial size, which is what our catalogue names it ("GLPTZ
- * 10 mg"; a product without sizes is its plain name). A wrong guess fails at the quote (400, items), before any
- * order exists. Change pcrItemName when PCR's developer confirms the format.
+ * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order then uses
+ * PCR's exact names (pcrExactNames): sent with ours, PCR's order answered 500.
  */
 import { randomUUID } from 'node:crypto'
 import { fetchPcrProducts, type FetchLike, type StoreProduct } from './catalogue.ts'
@@ -50,7 +50,28 @@ function payload(body: unknown): Record<string, unknown> {
   return isRecord(body.data) ? body.data : body
 }
 
-/** The name PCR's order takes for one of our products (see the note above: assumed). */
+/** Spaces and case don't count: "GLPTZ 10 mg" and "GLPTZ 10mg" are the same product. */
+function squash(name: string): string {
+  return name.toLowerCase().replace(/\s+/g, '')
+}
+
+/**
+ * Our items with PCR's exact product names, from the quote's `pricing.items` (PCR matches names loosely when quoting
+ * but saves an order by its exact name). An item PCR didn't name back keeps ours; items PCR added itself (a free
+ * gift) aren't copied, since PCR adds them to the order again.
+ */
+export function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
+  const named = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
+  const exact = new Map<string, string>()
+  for (const item of named) {
+    if (isRecord(item) && typeof item.product === 'string' && item.product.trim() && item.product.length <= 200) {
+      if (!exact.has(squash(item.product))) exact.set(squash(item.product), item.product)
+    }
+  }
+  return items.map((item) => ({ ...item, product: exact.get(squash(item.product)) ?? item.product }))
+}
+
+/** The name the quote takes for one of our products (PCR answers with its exact one: pcrExactNames). */
 export function pcrItemName(product: StoreProduct): string {
   return product.name
 }
@@ -176,7 +197,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     return { kind: 'refused' }
   }
   const byRef = new Map(products.filter((p) => p.orderRef).map((p) => [p.orderRef!, p]))
-  const items: { product: string; qty: number; price: number }[] = []
+  let items: { product: string; qty: number; price: number }[] = []
   for (const { ref, qty } of request.items) {
     const product = byRef.get(ref)
     if (!product?.price || product.price.currency !== 'USD') return { kind: 'refused', field: 'items' }
@@ -204,6 +225,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     console.error('orders: pcr quote has no pricing totals')
     return { kind: 'refused' }
   }
+  items = pcrExactNames(items, quote.pricing)
 
   let placed: Record<string, unknown> | undefined
   for (let attempt = 0; attempt < 2 && !placed; attempt++) {
