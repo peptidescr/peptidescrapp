@@ -97,13 +97,21 @@ describe('the PCR order body', () => {
 })
 
 describe('placePcrOrder', () => {
-  it("places the order under PCR's exact names from the quote, without the gift PCR added", async () => {
-    const named: Reply = () =>
-      Response.json({
-        ...QUOTE,
-        pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }, { product: 'Agua Bacteriostática 3ml (Regalo)', qty: 1, price: 0 }] },
-      })
+  it('places the order with the items exactly as the quote priced them, gift included', async () => {
+    const quotedItems = [
+      { product: 'GLPTZ 10mg', qty: 2, price: 150 },
+      { product: 'BAC Water 3ml', qty: 1, price: 10 },
+      { product: 'Agua Bacteriostática 3ml (Regalo)', qty: 1, price: 0 },
+    ]
+    const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: quotedItems } })
     const net = pcr(named, placed())
+    expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
+    expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual(quotedItems)
+  })
+
+  it("keeps our items (with PCR's names) when the quote left one out", async () => {
+    const partial: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }] } })
+    const net = pcr(partial, placed())
     expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
     expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual([
       { product: 'GLPTZ 10mg', qty: 2, price: 155 },

@@ -20,8 +20,9 @@
  *
  * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
  * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
- * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order then uses
- * PCR's exact names (pcrExactNames): sent with ours, PCR's order answered 500.
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order then sends
+ * the items exactly as the quote priced them (pcrQuotedItems: PCR's names, quantities and prices, its free gift
+ * too): sent with ours, PCR's order answered 500, then price_changed.
  */
 import { randomUUID } from 'node:crypto'
 import { fetchPcrProducts, type FetchLike, type StoreProduct } from './catalogue.ts'
@@ -71,7 +72,26 @@ export function pcrExactNames<T extends { product: string }>(items: T[], pricing
   return items.map((item) => ({ ...item, product: exact.get(squash(item.product)) ?? item.product }))
 }
 
-/** The name the quote takes for one of our products (PCR answers with its exact one: pcrExactNames). */
+/**
+ * The order's items exactly as PCR's quote priced them: its names, quantities and prices, including lines it added
+ * itself (a free gift). Used only when every item we asked for is there at the same quantity (names compared without
+ * spaces or case); otherwise ours with PCR's exact names (pcrExactNames), so nothing is dropped unseen.
+ */
+export function pcrQuotedItems(items: { product: string; qty: number; price: number }[], pricing: unknown): { product: string; qty: number; price: number }[] {
+  const raw = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
+  const quoted: { product: string; qty: number; price: number }[] = []
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.product !== 'string' || !item.product.trim() || item.product.length > 200) return pcrExactNames(items, pricing)
+    const qty = item.qty
+    const price = money(typeof item.price === 'string' ? Number(item.price) : item.price)
+    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 1000 || price === undefined) return pcrExactNames(items, pricing)
+    quoted.push({ product: item.product, qty, price })
+  }
+  const allThere = items.every((mine) => quoted.some((q) => squash(q.product) === squash(mine.product) && q.qty === mine.qty))
+  return quoted.length > 0 && allThere ? quoted : pcrExactNames(items, pricing)
+}
+
+/** The name the quote takes for one of our products (PCR answers with its exact one). */
 export function pcrItemName(product: StoreProduct): string {
   return product.name
 }
@@ -248,7 +268,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     console.error('orders: pcr quote has no pricing totals')
     return { kind: 'refused' }
   }
-  items = pcrExactNames(items, quote.pricing)
+  items = pcrQuotedItems(items, quote.pricing)
 
   let placed: Record<string, unknown> | undefined
   for (let attempt = 0; attempt < 2 && !placed; attempt++) {
@@ -270,6 +290,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
         return { kind: 'refused', message: refusalMessage(json), reason }
       }
       pricing = fresh
+      items = pcrQuotedItems(items, payload(json).pricing)
       continue
     }
     const failed = readFailure(status, json)
