@@ -721,7 +721,7 @@ export async function handleOrderRequest(
     }
     if (result.kind === 'refused') {
       if (result.field === 'items' && !result.message) return reply({ ok: false, error: 'invalid', field: 'items' }, 400)
-      return reply({ ok: false, error: 'refused', message: result.message }, 422)
+      return reply({ ok: false, error: 'refused', message: result.message, ...(result.reason ? { reason: result.reason } : {}) }, 422)
     }
     if (result.kind === 'unauthorized') return reply({ ok: false, error: 'unauthorized' }, 401)
     return reply({ ok: false, error: 'unconfirmed', reason: result.reason }, 502)

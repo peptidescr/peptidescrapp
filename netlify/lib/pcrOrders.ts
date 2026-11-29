@@ -84,7 +84,7 @@ export function newPcrOrderNumber(): string {
 export type PcrOrderResult =
   | { kind: 'placed'; orderNumber: string; totals?: OrderTotals; paymentUrl?: string }
   /** No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. */
-  | { kind: 'refused'; message?: string; field?: string }
+  | { kind: 'refused'; message?: string; field?: string; reason?: string }
   | { kind: 'unauthorized' }
   /**
    * The order request got no clear answer: it may exist, so the app must not simply retry. `reason`: which way, short
@@ -172,6 +172,28 @@ async function post(fetchFn: FetchLike, token: string, body: Record<string, unkn
   return { status: response.status, json }
 }
 
+/**
+ * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's (product names,
+ * quantities and prices only; no customer data).
+ */
+function priceChangedReason(attempt: number, items: { product: string; qty: number; price: number }[], sent: Pricing, body: Record<string, unknown>): string {
+  const list = (raw: unknown) =>
+    Array.isArray(raw)
+      ? raw
+          .filter(isRecord)
+          .slice(0, 8)
+          .map((i) => `${String(i.product ?? '?').slice(0, 40)}x${String(i.qty ?? '?')}@${String(i.price ?? '?')}`)
+          .join(', ')
+      : 'none'
+  const theirs = isRecord(body.pricing) ? body.pricing : {}
+  const fresh = readPricing(theirs)
+  const keys = Object.keys(isRecord(body.pricing) ? body.pricing : body).slice(0, 12).join(',')
+  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : `no totals, keys: ${keys}`} [${list(theirs.items)}])`
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f<>]/g, ' ')
+    .slice(0, 600)
+}
+
 /** A refusal or sign-in problem from either request (no order was created for any of these). */
 function readFailure(status: number, json: unknown): PcrOrderResult | undefined {
   if (status === 401) return { kind: 'unauthorized' }
@@ -179,7 +201,8 @@ function readFailure(status: number, json: unknown): PcrOrderResult | undefined 
     const fields = payload(json).fields
     const field = isRecord(fields) ? Object.keys(fields)[0] : undefined
     console.error(`orders: pcr refused (${status} ${errorCode(json) ?? 'no code'}${field ? `, field ${field.slice(0, 40)}` : ''})`)
-    return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}) }
+    const reason = `pcr-${status}-${(errorCode(json) ?? 'no-code').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}`
+    return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason }
   }
   return undefined
 }
@@ -241,7 +264,11 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     }
     if (status === 409 && errorCode(json) === 'price_changed') {
       const fresh = readPricing(payload(json).pricing)
-      if (!fresh || attempt === 1) return { kind: 'refused', message: refusalMessage(json) }
+      if (!fresh || attempt === 1) {
+        const reason = priceChangedReason(attempt, items, pricing, payload(json))
+        console.error(`orders: ${reason}`)
+        return { kind: 'refused', message: refusalMessage(json), reason }
+      }
       pricing = fresh
       continue
     }
