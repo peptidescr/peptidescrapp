@@ -3108,13 +3108,18 @@ Supabase project (UPD accounts don't exist there). Both brands now share one cod
 - **Paid status**: the app waits for a payment only when the server says `paymentTracked` (a card, on a site with
   `CHARGX_WEBHOOK_SECRET`). Otherwise the order shows "Placed" and the store emails; no endless "Waiting".
 
-**Assumed, to confirm with PCR's developer:** items name the product "as `products.product` exactly", a field the
-public list doesn't have. We send the size's name as our catalogue gives it ("GLPTZ 10 mg"; `pcrItemName`). A
-wrong guess fails at the quote (400, items) before any order exists.
+**Item names and prices:** the quote answers with PCR's exact names ("GLPTZ 10mg", ours is "GLPTZ 10 mg") and
+adds a free gift line; the real order sends the quote's `pricing.items` exactly (`pcrQuotedItems`), so it can't
+drift from what PCR priced.
 
-**PCR has no sandbox.** An order placed from staging is real and its pay pages take real money. Every order
-starts with the quote, so a wrong item name or a refused redeem stops there with PCR's message and no order. The
-first real test: a SINPE or transfer order, left unpaid, which PCR then cancels.
+**PCR has no sandbox.** An order placed from staging is real and its pay pages take real money. PCR's lead
+developer (29 November 2026): `"dryRun": true` in the `orders/create` body returns the full quote (totals,
+points, credit) and saves nothing. Real test orders are allowed with "Test" as the name, left unpaid; PCR cancels
+them on request.
+
+**No customer cancel.** PCR has no cancel for customers yet. To cancel, send the order number to PCR's developer;
+they cancel it on their side. Points and credit spent on it come back on the next rewards load
+(`GET /api/customer/rewards`), and points earned on it are taken back. The app has no Cancel button.
 
 **Not done:** "if `enabled` is false, still show the balance" (PCR's ask). The app still shows "Rewards are
 paused" then, as for UPD. **Checked:** typecheck, lint, 618 tests for UPD, 617 of 618 for PCR (the old
