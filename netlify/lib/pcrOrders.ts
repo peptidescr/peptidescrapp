@@ -7,8 +7,8 @@
  *      shippingCrc, exchangeRate, pricing, rewards }`: totalUsd/totalCrc are what the customer pays after the tier
  *      discount, free delivery, credit and points; `pricing.totalUsd/totalCrc` is the price before rewards.
  *   2. The order: the same body without dryRun, with `order.total_usd/total_crc` set to the quote's `pricing`
- *      totals. PCR checks them against the shelf price and applies the rewards itself. 409 price_changed carries
- *      the new pricing: quote again (done once here).
+ *      totals. PCR checks them against the shelf price and applies the rewards itself. 409 price_changed means PCR's
+ *      exchange rate refreshed in between (about hourly): a fresh quote, then the order with its totals (done once).
  *
  * The reply has `orderNumber`, `totalUsd`, `totalCrc`, `rewards`, and `paymentToken` (card: PCR's pay-card page)
  * or `bankPaymentToken` (SINPE or bank transfer: its pay-bank page). Errors: 400 with `fields`, 401, 403
@@ -20,9 +20,9 @@
  *
  * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
  * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
- * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order then sends
- * the items exactly as the quote priced them (pcrQuotedItems: PCR's names, quantities and prices, its free gift
- * too): sent with ours, PCR's order answered 500, then price_changed.
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order sends only
+ * the customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
+ * line; PCR's server adds that to the order itself and ignores one sent (its developer, 1 December 2026).
  */
 import { randomUUID } from 'node:crypto'
 import { fetchPcrProducts, type FetchLike, type StoreProduct } from './catalogue.ts'
@@ -70,25 +70,6 @@ export function pcrExactNames<T extends { product: string }>(items: T[], pricing
     }
   }
   return items.map((item) => ({ ...item, product: exact.get(squash(item.product)) ?? item.product }))
-}
-
-/**
- * The order's items exactly as PCR's quote priced them: its names, quantities and prices, including lines it added
- * itself (a free gift). Used only when every item we asked for is there at the same quantity (names compared without
- * spaces or case); otherwise ours with PCR's exact names (pcrExactNames), so nothing is dropped unseen.
- */
-export function pcrQuotedItems(items: { product: string; qty: number; price: number }[], pricing: unknown): { product: string; qty: number; price: number }[] {
-  const raw = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
-  const quoted: { product: string; qty: number; price: number }[] = []
-  for (const item of raw) {
-    if (!isRecord(item) || typeof item.product !== 'string' || !item.product.trim() || item.product.length > 200) return pcrExactNames(items, pricing)
-    const qty = item.qty
-    const price = money(typeof item.price === 'string' ? Number(item.price) : item.price)
-    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 1000 || price === undefined) return pcrExactNames(items, pricing)
-    quoted.push({ product: item.product, qty, price })
-  }
-  const allThere = items.every((mine) => quoted.some((q) => squash(q.product) === squash(mine.product) && q.qty === mine.qty))
-  return quoted.length > 0 && allThere ? quoted : pcrExactNames(items, pricing)
 }
 
 /** The name the quote takes for one of our products (PCR answers with its exact one). */
@@ -245,6 +226,36 @@ function readFailure(status: number, json: unknown): PcrOrderResult | undefined 
   return undefined
 }
 
+/** A `dryRun` quote: PCR's answer and its pricing totals, or why there is none (nothing is saved either way). */
+async function getQuote(
+  fetchFn: FetchLike,
+  request: CheckoutRequest,
+  items: { product: string; qty: number; price: number }[],
+  orderNumber: string,
+  token: string,
+): Promise<{ quote: Record<string, unknown>; pricing: Pricing } | PcrOrderResult> {
+  let quote: Record<string, unknown>
+  try {
+    const { status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, null), QUOTE_TIMEOUT_MS)
+    const failed = readFailure(status, json)
+    if (failed) return failed
+    if (status < 200 || status >= 300) {
+      console.error(`orders: pcr quote answered ${status}`)
+      return { kind: 'refused', reason: `pcr-quote-${status}` }
+    }
+    quote = payload(json)
+  } catch (err) {
+    console.error('orders: pcr quote failed:', err instanceof Error ? err.name : 'error')
+    return { kind: 'refused' }
+  }
+  const pricing = readPricing(quote.pricing)
+  if (!pricing) {
+    console.error('orders: pcr quote has no pricing totals')
+    return { kind: 'refused', reason: 'pcr-quote-no-pricing' }
+  }
+  return { quote, pricing }
+}
+
 /**
  * Quotes and places a Peptides CR app order. Prices and names come from PCR's own product list, read here, never
  * from the app.
@@ -266,27 +277,11 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   }
 
   const orderNumber = newPcrOrderNumber()
-  let quote: Record<string, unknown>
-  try {
-    const { status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, null), QUOTE_TIMEOUT_MS)
-    const failed = readFailure(status, json)
-    if (failed) return failed
-    if (status < 200 || status >= 300) {
-      console.error(`orders: pcr quote answered ${status}`)
-      return { kind: 'refused' }
-    }
-    quote = payload(json)
-  } catch (err) {
-    // Only a quote: nothing was saved.
-    console.error('orders: pcr quote failed:', err instanceof Error ? err.name : 'error')
-    return { kind: 'refused' }
-  }
-  let pricing = readPricing(quote.pricing)
-  if (!pricing) {
-    console.error('orders: pcr quote has no pricing totals')
-    return { kind: 'refused' }
-  }
-  items = pcrQuotedItems(items, quote.pricing)
+  const quoted = await getQuote(fetchFn, request, items, orderNumber, token)
+  if ('kind' in quoted) return quoted
+  let { quote, pricing } = quoted
+  // Only the customer's products, with PCR's exact names; PCR adds its free gift itself (and ignores one sent).
+  items = pcrExactNames(items, quote.pricing)
 
   let placed: Record<string, unknown> | undefined
   for (let attempt = 0; attempt < 2 && !placed; attempt++) {
@@ -301,14 +296,17 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
       return { kind: 'unconfirmed', reason: name === 'TimeoutError' ? 'pcr-timeout' : `pcr-request-${name.slice(0, 40)}` }
     }
     if (status === 409 && errorCode(json) === 'price_changed') {
-      const fresh = readPricing(payload(json).pricing)
-      if (!fresh || attempt === 1) {
+      // PCR's exchange rate refreshed (about hourly) between the quote and the order: quote again, as PCR's
+      // developer said, and place with the new quote's totals. Nothing was saved.
+      if (attempt === 1) {
         const reason = priceChangedReason(attempt, items, pricing, payload(json))
         console.error(`orders: ${reason}`)
         return { kind: 'refused', message: refusalMessage(json), reason }
       }
-      pricing = fresh
-      items = pcrQuotedItems(items, payload(json).pricing)
+      const again = await getQuote(fetchFn, request, items, orderNumber, token)
+      if ('kind' in again) return again
+      ;({ quote, pricing } = again)
+      items = pcrExactNames(items, quote.pricing)
       continue
     }
     const failed = readFailure(status, json)

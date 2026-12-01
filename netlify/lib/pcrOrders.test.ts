@@ -97,25 +97,18 @@ describe('the PCR order body', () => {
 })
 
 describe('placePcrOrder', () => {
-  it('places the order with the items exactly as the quote priced them, gift included', async () => {
+  it("places only the customer's products, with PCR's exact names; never the quote's gift line", async () => {
     const quotedItems = [
-      { product: 'GLPTZ 10mg', qty: 2, price: 150 },
+      { product: 'GLPTZ 10mg', qty: 2, price: 155 },
       { product: 'BAC Water 3ml', qty: 1, price: 10 },
       { product: 'Agua Bacteriostática 3ml (Regalo)', qty: 1, price: 0 },
     ]
     const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: quotedItems } })
     const net = pcr(named, placed())
     expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
-    expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual(quotedItems)
-  })
-
-  it("keeps our items (with PCR's names) when the quote left one out", async () => {
-    const partial: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }] } })
-    const net = pcr(partial, placed())
-    expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
     expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual([
       { product: 'GLPTZ 10mg', qty: 2, price: 155 },
-      { product: 'BAC Water 3 ml', qty: 1, price: expect.any(Number) },
+      { product: 'BAC Water 3ml', qty: 1, price: expect.any(Number) },
     ])
   })
 
@@ -150,17 +143,23 @@ describe('placePcrOrder', () => {
     expect(whatsapp.kind === 'placed' && whatsapp.paymentUrl).toBeUndefined()
   })
 
-  it('quotes again once when the price changed in between', async () => {
-    const changed: Reply = () => Response.json({ error: 'price_changed', pricing: { totalUsd: 340, totalCrc: 150994 } }, { status: 409 })
-    const net = pcr(quote, changed, placed())
+  it('quotes afresh once when the exchange rate moved in between, and places with the new totals', async () => {
+    const changed: Reply = () => Response.json({ error: 'price_changed', pricing: { totalUsd: 330, totalCrc: 146553 } }, { status: 409 })
+    const newRate: Reply = () => Response.json({ ...QUOTE, pricing: { totalUsd: 330, totalCrc: 147000 } })
+    const net = pcr(quote, changed, newRate, placed())
     expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
-    expect(net.orders()[2]!.body!.order).toMatchObject({ total_usd: 340, total_crc: 150994 })
+    const [, , requote, order] = net.orders()
+    expect(requote!.body!.dryRun).toBe(true)
+    expect(order!.body).not.toHaveProperty('dryRun')
+    expect(order!.body!.order).toMatchObject({ total_usd: 330, total_crc: 147000 })
+    // One order number throughout.
+    expect((order!.body!.order as { order_number: string }).order_number).toBe((net.orders()[0]!.body!.order as { order_number: string }).order_number)
     // Twice in a row: refused, with nothing left half-done.
-    const twice = await placePcrOrder(pcr(quote, changed, changed).fetchFn, request(), TOKEN)
+    const twice = await placePcrOrder(pcr(quote, changed, newRate, changed).fetchFn, request(), TOKEN)
     expect(twice.kind).toBe('refused')
     // Says what was sent against what PCR wanted (names, quantities, prices only).
     expect(twice.kind === 'refused' && twice.reason).toBe(
-      'pcr-price_changed (try 2; sent 340/150994 [GLPTZ 10 mgx2@155, BAC Water 3 mlx1@10]; pcr 340/150994 [none])',
+      'pcr-price_changed (try 2; sent 330/147000 [GLPTZ 10 mgx2@155, BAC Water 3 mlx1@10]; pcr 330/146553 [none])',
     )
   })
 

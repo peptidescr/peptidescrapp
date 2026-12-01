@@ -3108,9 +3108,11 @@ Supabase project (UPD accounts don't exist there). Both brands now share one cod
 - **Paid status**: the app waits for a payment only when the server says `paymentTracked` (a card, on a site with
   `CHARGX_WEBHOOK_SECRET`). Otherwise the order shows "Placed" and the store emails; no endless "Waiting".
 
-**Item names and prices:** the quote answers with PCR's exact names ("GLPTZ 10mg", ours is "GLPTZ 10 mg") and
-adds a free gift line; the real order sends the quote's `pricing.items` exactly (`pcrQuotedItems`), so it can't
-drift from what PCR priced.
+**Items and price changes** (PCR's developer, 1 December 2026): the quote answers with PCR's exact names ("GLPTZ
+10mg", ours is "GLPTZ 10 mg") and lists a free BAC water gift. The real order sends only the customer's products
+with PCR's names; PCR adds the gift itself and ignores one sent. 409 `price_changed` means PCR's exchange rate
+refreshed (about hourly) between quote and order: the app quotes again and places with the new totals, once.
+The 500s on 29–30 November were PCR's bug (the order's `lang` field broke their save), fixed on their side.
 
 **PCR has no sandbox.** An order placed from staging is real and its pay pages take real money. PCR's lead
 developer (29 November 2026): `"dryRun": true` in the `orders/create` body returns the full quote (totals,
