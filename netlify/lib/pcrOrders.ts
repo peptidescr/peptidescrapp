@@ -214,6 +214,24 @@ function priceChangedReason(attempt: number, items: { product: string; qty: numb
     .slice(0, 600)
 }
 
+/**
+ * An order answer outside 2xx/4xx (a PCR server error), for diagnosis: PCR's own error code and message if it sent
+ * any, and the items we sent (product names, quantities and prices only; no customer data).
+ */
+export function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
+  const b = payload(json)
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined)
+  const said = [text(b.error), text(b.message), text(b.detail), text(b.hint)].filter(Boolean).join(' | ')
+  const sent = items
+    .slice(0, 8)
+    .map((i) => `${i.product.slice(0, 40)}x${i.qty}@${i.price}`)
+    .join(', ')
+  return `pcr-${status} (${said ? `pcr said: ${said}` : json === null ? 'no JSON body' : `keys: ${Object.keys(b).slice(0, 12).join(',')}`}; sent [${sent}])`
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+    .slice(0, 600)
+}
+
 /** A refusal or sign-in problem from either request (no order was created for any of these). */
 function readFailure(status: number, json: unknown): PcrOrderResult | undefined {
   if (status === 401) return { kind: 'unauthorized' }
@@ -296,8 +314,9 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
     const failed = readFailure(status, json)
     if (failed) return failed
     if (status < 200 || status >= 300) {
-      console.error(`orders: pcr order answered ${status}`)
-      return { kind: 'unconfirmed', reason: `pcr-${status}` }
+      const reason = serverErrorReason(status, json, items)
+      console.error(`orders: ${reason}`)
+      return { kind: 'unconfirmed', reason }
     }
     placed = payload(json)
   }
