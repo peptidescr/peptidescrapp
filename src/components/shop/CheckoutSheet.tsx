@@ -103,6 +103,16 @@ export function CheckoutSheet({
   const [problem, setProblem] = useState<Problem | null>(null)
   const [unconfirmed, setUnconfirmed] = useState(false)
   const sendingRef = useRef(false)
+  // Opened again after an order (closed by Done, a swipe, or the close button): a fresh start at the cart, never the
+  // last order's result and its Pay now. (A reorder sheet gets a new key each time, so it starts afresh anyway.)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open && step === 'result') {
+      setStep('cart')
+      setUnconfirmed(false)
+    }
+  }
   // Spending rewards (the developer's choice, 19 November 2026): a switch for the credit, a switch for the points and
   // a box per fixed reward, all off until turned on. The store uses only what the order needs; `applied` is our
   // estimate of it, and the store's own total is what's charged.
@@ -214,10 +224,6 @@ export function CheckoutSheet({
       onOpenChange={(next) => {
         if (sending) return
         onOpenChange(next)
-        if (!next && step === 'result') {
-          setStep('cart')
-          setUnconfirmed(false)
-        }
       }}
     >
       <SheetContent>
