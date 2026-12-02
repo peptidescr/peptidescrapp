@@ -302,8 +302,16 @@ describe('paymentLinkFresh', () => {
     expect(paymentLinkFresh({ ...order, placedAt: 'not a date' }, 'upd', 'production', at(1))).toBe(false)
   })
 
-  it('sets no limit where none was stated (PCR, UPD staging), and never offers a missing link', () => {
-    expect(paymentLinkFresh({ placedAt, paymentUrl: 'https://catalog.peptidescostarica.net/pay-bank' }, 'pcr', 'production', at(600))).toBe(true)
+  it("follows PCR's lifetimes: card 30 minutes, SINPE or bank 7 days", () => {
+    const card = { placedAt, paymentMethod: 'card' as const, paymentUrl: 'https://catalog.peptidescostarica.net/pay-card' }
+    expect(paymentLinkFresh(card, 'pcr', 'staging', at(29))).toBe(true)
+    expect(paymentLinkFresh(card, 'pcr', 'staging', at(31))).toBe(false)
+    const sinpe = { placedAt, paymentMethod: 'sinpe' as const, paymentUrl: 'https://catalog.peptidescostarica.net/pay-bank' }
+    expect(paymentLinkFresh(sinpe, 'pcr', 'production', at(6 * 24 * 60))).toBe(true)
+    expect(paymentLinkFresh(sinpe, 'pcr', 'production', at(7 * 24 * 60))).toBe(false)
+  })
+
+  it('sets no limit where none was stated (UPD staging), and never offers a missing link', () => {
     expect(paymentLinkFresh({ placedAt, embedUrl: 'https://chargx.io/form' }, 'upd', 'staging', at(600))).toBe(true)
     expect(paymentLinkFresh({ placedAt }, 'pcr', 'staging', at(1))).toBe(false)
   })

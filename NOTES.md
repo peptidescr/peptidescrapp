@@ -3173,9 +3173,17 @@ app when there is one, else the store's page). Orders placed on the website or a
 After the payment form says it went through, the sheet says so instead of offering Pay now again.
 
 **Stale links:** UPD's live card token lasts 30 minutes (its developer), so on UPD production the link isn't
-offered after that and the customer is told to contact the store (`paymentLinkFresh`). PCR's pay-page tokens and
-the ChargX sandbox form have no stated lifetime, so no limit is applied. Neither store has a way to get a fresh
-link for an existing order; both developers were asked (lifetimes, and an endpoint such as `POST /api/orders/pay`
-with the customer's token and order number). With one, Pay now would fetch a fresh link on each tap.
+offered after that and the customer is told to contact the store (`paymentLinkFresh`). The ChargX sandbox form has
+no stated lifetime. UPD has no way to get a fresh link yet (asked).
+
+**Peptides CR: a fresh link each time** (its developer, 2 December 2026). PCR's links run out (card 30 minutes,
+SINPE or bank 7 days) and it asked that they aren't kept, so the phone saves PCR orders without the link. Whenever
+an unpaid PCR order is opened (its details in Orders, or the "Order placed" sheet later), the app asks
+`/api/orders/pay` (our function, `netlify/lib/pcrPay.ts`), which posts `{ orderNumber, lang }` with the customer's
+token to PCR's `POST /api/orders/pay` and passes `paymentUrl` on exactly. Refusals come with PCR's `errorCode` and
+its own message, shown as it is; `already_paid` shows nothing. Any of the customer's PCR orders that isn't settled
+(paid, processing, shipped, delivered, completed, cancelled, refunded) or a WhatsApp order asks, website orders
+too. **Not confirmed:** the layout of PCR's two-language message (section 4 of its doc isn't in the repo); it's read
+as `message` (string or `{ es, en }`), `message_es`/`message_en` or `messageEs`/`messageEn`.
 
 **Not checked in a browser** (needs a store sign-in with a pending order). Typecheck, lint and tests pass.

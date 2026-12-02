@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
+import { FreshPayLink } from './FreshPayLink'
 import { PaymentFrame } from './PaymentFrame'
 import { formatPrice } from '../../lib/shop/catalogue'
 import { loadOrderHistoryFor, markPaymentSent, paidOnStorePage, paymentLinkFresh, paymentSentFor, type PlacedOrder } from '../../lib/shop/checkout'
@@ -22,10 +23,22 @@ const KNOWN_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered',
  * where to pay. Orders placed on the website or another phone have no link here.
  */
 function payableOrder(order: StoreOrder, local: PlacedOrder[]): PlacedOrder | undefined {
-  if (order.status !== 'pending') return undefined
+  if (BRAND.id === 'pcr' || order.status !== 'pending') return undefined
   const mine = local.find((o) => o.orderNumber === order.orderNumber)
   if (!mine || mine.paid || !paidOnStorePage(mine.paymentMethod)) return undefined
   return mine.paymentUrl !== undefined || mine.embedUrl !== undefined ? mine : undefined
+}
+
+/** Statuses after which nothing is left to pay; PCR's own words for what its order statuses are aren't known. */
+const SETTLED = ['paid', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'refunded']
+
+/**
+ * Peptides CR: any of the customer's orders not yet settled, except WhatsApp ones, asks PCR for a fresh payment link
+ * as its details open (PCR's /api/orders/pay; website orders too, since it works for all of the customer's own
+ * orders). PCR answers already_paid when there's nothing to pay, and the sheet then shows nothing.
+ */
+function pcrMayPay(order: StoreOrder): boolean {
+  return BRAND.id === 'pcr' && order.status !== undefined && !SETTLED.includes(order.status) && order.paymentMethod !== 'whatsapp'
 }
 
 /**
@@ -68,7 +81,7 @@ export function OrdersView({ locale, version, onOpenOrder }: { locale: Locale; v
                   title={t('checkout.orderShort', { number: order.orderNumber })}
                   detail={[date(order.date), t('orders.items', { count: order.items.reduce((n, i) => n + i.qty, 0) })].join(' · ')}
                   status={payable ? t('checkout.statusWaiting') : statusLabel(order.status, t)}
-                  warn={payable !== undefined}
+                  warn={payable !== undefined || (pcrMayPay(order) && order.status === 'pending')}
                   amount={order.total !== undefined ? formatPrice({ currency: order.currency, amount: order.total }, locale) : undefined}
                   onOpen={() => setOpenStore(order)}
                 />
@@ -193,6 +206,11 @@ function StoreOrderSheet({ order, payable, locale, onClose }: { order: StoreOrde
         )}
         {/* A new key per order: what the payment form said belongs to that order only. */}
         {order && payable && <PayPending key={payable.orderNumber} order={payable} />}
+        {order && pcrMayPay(order) && (
+          <div className="flex shrink-0 flex-col gap-3 border-t border-border/60 px-5 pb-5 pt-3 empty:hidden">
+            <FreshPayLink key={order.orderNumber} orderNumber={order.orderNumber} method={order.paymentMethod} />
+          </div>
+        )}
       </SheetContent>
     </Sheet>
   )

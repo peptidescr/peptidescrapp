@@ -409,25 +409,27 @@ export function paymentSentFor(orderNumber: string): boolean {
 }
 
 /**
- * How long a saved payment link stays good, where the store has said: UPD's live card token lasts 30 minutes (its
- * developer, November 2026). PCR's pay-page tokens and the ChargX sandbox form (UPD staging) have no stated
- * lifetime, so no limit is applied to them. Neither store has a way to get a fresh link yet (asked, 1 December 2026).
+ * How long a payment link from the order reply stays good, where the store has said: UPD's live card token 30
+ * minutes (its developer, November 2026); PCR's card links 30 minutes and SINPE or bank links 7 days (its developer,
+ * 2 December 2026; PCR's links aren't kept, a fresh one is asked of /api/orders/pay instead). The ChargX sandbox
+ * form (UPD staging) has no stated lifetime, so no limit is applied. UPD has no way to get a fresh link yet.
  */
-const UPD_LIVE_LINK_MS = 30 * 60_000
+const CARD_LINK_MS = 30 * 60_000
+const PCR_BANK_LINK_MS = 7 * 24 * 60 * 60_000
 
-/** Whether this order's saved payment link can still be offered ("Pay now"); false when it has none or it expired. */
+/** Whether this order's payment link can still be offered ("Pay now"); false when it has none or it expired. */
 export function paymentLinkFresh(
-  order: Pick<PlacedOrder, 'paymentUrl' | 'embedUrl' | 'placedAt'>,
+  order: Pick<PlacedOrder, 'paymentUrl' | 'embedUrl' | 'placedAt'> & { paymentMethod?: PaymentMethod },
   brand: BrandId,
   environment: string | undefined,
   now: number = Date.now(),
 ): boolean {
   if (order.paymentUrl === undefined && order.embedUrl === undefined) return false
-  if (brand === 'upd' && environment === 'production') {
-    const placed = Date.parse(order.placedAt)
-    return Number.isFinite(placed) && now - placed < UPD_LIVE_LINK_MS
-  }
-  return true
+  const lifetime =
+    brand === 'pcr' ? (order.paymentMethod === 'card' ? CARD_LINK_MS : PCR_BANK_LINK_MS) : environment === 'production' ? CARD_LINK_MS : undefined
+  if (lifetime === undefined) return true
+  const placed = Date.parse(order.placedAt)
+  return Number.isFinite(placed) && now - placed < lifetime
 }
 
 /** Records that an order was paid: on the last order (if it's that one) and in the list. */

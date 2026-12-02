@@ -41,6 +41,7 @@ import { refreshStoreRewards } from '../../lib/store/storeRewards'
 import { cn } from '@/lib/utils'
 import { refreshStoreSession, storeAccessToken, STORE_SIGN_IN, useStoreCustomer } from '../../lib/store/session'
 import type { Locale } from '../../lib/units'
+import { FreshPayLink } from './FreshPayLink'
 import { PaymentFrame } from './PaymentFrame'
 import { StoreAccountForms, type AccountMode } from './StoreSignIn'
 
@@ -186,7 +187,10 @@ export function CheckoutSheet({
       setUseCredit(false)
       setUsePoints(false)
       setChosenRewards([])
-      savePlacedOrder(placed)
+      // Peptides CR's links run out (card 30 minutes, SINPE or bank 7 days) and its developer asked that they aren't
+      // kept: the phone keeps the order without it, and a fresh one is asked for whenever the order is opened again.
+      // The link that just came back is still used straight away (`placed`, kept in memory).
+      savePlacedOrder(BRAND.id === 'pcr' ? { ...placed, paymentUrl: undefined } : placed)
       saveCustomer(sent)
       setSaved(loadSavedCustomer(BRAND.id))
       cart.clear()
@@ -890,12 +894,14 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
   const sent = needsPayment && returned === 'success'
   // A link the store said has expired (UPD live: 30 minutes) isn't offered; the customer is told to contact the store.
   const linkFresh = paymentLinkFresh(order, BRAND.id, import.meta.env.VITE_APP_ENV)
-  const expired = needsPayment && !sent && !linkFresh
-  const offerPay = needsPayment && !sent && linkFresh
-  // Waiting for the payment only where this site hears of it (a card, with its webhook set up).
-  const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked && !expired
   // The store's total is 0 only when its rewards covered the whole order (it then asks for no payment).
   const nothingToPay = order.totals?.total === 0
+  // Peptides CR: without the link that just came back with the order, ask PCR for a fresh one (its links aren't kept).
+  const askPcr = BRAND.id === 'pcr' && payOnPage && !paid && !nothingToPay && returned !== 'success' && !(hasPaymentLink && linkFresh)
+  const expired = needsPayment && !sent && !linkFresh && !askPcr
+  const offerPay = needsPayment && !sent && linkFresh
+  // Waiting for the payment only where this site hears of it (a card, with its webhook set up).
+  const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked && !expired && !askPcr
   const arrives =
     BRAND.shippingDays !== undefined
       ? new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(arriveByDate(new Date(order.placedAt), BRAND.shippingDays))
@@ -917,6 +923,8 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
         <p aria-live="polite" className="text-sm leading-relaxed text-foreground empty:hidden">
           {nothingToPay
             ? t('checkout.nothingToPay', { store: BRAND.store.name })
+            : askPcr
+            ? null
             : !payOnPage
             ? t('checkout.whatsappNext')
             : paid
@@ -932,6 +940,7 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
                 ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store: BRAND.store.name })
                 : t('checkout.noPaymentLink', { store: BRAND.store.name })}
         </p>
+        {askPcr && <FreshPayLink orderNumber={order.orderNumber} method={order.paymentMethod} />}
         {pointsToCome > 0 && (
           <p className="rounded-xl bg-tint px-3.5 py-2.5 text-sm text-foreground">{t('checkout.pointsOnDelivery', { count: pointsToCome })}</p>
         )}
