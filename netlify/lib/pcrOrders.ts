@@ -213,14 +213,28 @@ export function serverErrorReason(status: number, json: unknown, items: { produc
     .slice(0, 600)
 }
 
-/** A refusal or sign-in problem from either request (no order was created for any of these). */
-function readFailure(status: number, json: unknown): PcrOrderResult | undefined {
+/**
+ * A refusal or sign-in problem from either request (no order was created for any of these). The reason names the
+ * step ("pcr-quote-400-…" or "pcr-order-400-…") and, when PCR objects to the items, the product names sent (names
+ * and quantities only; no customer data).
+ */
+function readFailure(status: number, json: unknown, step: 'quote' | 'order', items: { product: string; qty: number }[]): PcrOrderResult | undefined {
   if (status === 401) return { kind: 'unauthorized' }
   if (status >= 400 && status < 500 && errorCode(json) !== 'price_changed') {
     const fields = payload(json).fields
     const field = isRecord(fields) ? Object.keys(fields)[0] : undefined
-    console.error(`orders: pcr refused (${status} ${errorCode(json) ?? 'no code'}${field ? `, field ${field.slice(0, 40)}` : ''})`)
-    const reason = `pcr-${status}-${(errorCode(json) ?? 'no-code').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}`
+    console.error(`orders: pcr ${step} refused (${status} ${errorCode(json) ?? 'no code'}${field ? `, field ${field.slice(0, 40)}` : ''})`)
+    const code = (errorCode(json) ?? 'no-code').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
+    const sent =
+      field === 'items'
+        ? ` (sent [${items
+            .slice(0, 8)
+            .map((i) => `${i.product.slice(0, 60)}x${i.qty}`)
+            .join(', ')}])`
+            // eslint-disable-next-line no-control-regex
+            .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+        : ''
+    const reason = `pcr-${step}-${status}-${code}${sent}`.slice(0, 600)
     return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason }
   }
   return undefined
@@ -237,7 +251,7 @@ async function getQuote(
   let quote: Record<string, unknown>
   try {
     const { status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, null), QUOTE_TIMEOUT_MS)
-    const failed = readFailure(status, json)
+    const failed = readFailure(status, json, 'quote', items)
     if (failed) return failed
     if (status < 200 || status >= 300) {
       console.error(`orders: pcr quote answered ${status}`)
@@ -309,7 +323,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
       items = pcrExactNames(items, quote.pricing)
       continue
     }
-    const failed = readFailure(status, json)
+    const failed = readFailure(status, json, 'order', items)
     if (failed) return failed
     if (status < 200 || status >= 300) {
       const reason = serverErrorReason(status, json, items)

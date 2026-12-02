@@ -165,9 +165,13 @@ describe('placePcrOrder', () => {
 
   it("passes PCR's refusals on with its message, and a refused token as a sign-in problem", async () => {
     const refused: Reply = () => Response.json({ error: 'redeem_refused', message: 'No tenés suficientes puntos.' }, { status: 409 })
-    expect(await placePcrOrder(pcr(refused).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'No tenés suficientes puntos.', reason: 'pcr-409-redeem_refused' })
+    expect(await placePcrOrder(pcr(refused).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'No tenés suficientes puntos.', reason: 'pcr-quote-409-redeem_refused' })
     const fields: Reply = () => Response.json({ error: 'bad_request', fields: { items: 'Producto desconocido.' } }, { status: 400 })
-    expect(await placePcrOrder(pcr(fields).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Producto desconocido.', field: 'items', reason: 'pcr-400-bad_request' })
+    expect(await placePcrOrder(pcr(fields).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Producto desconocido.', field: 'items', reason: 'pcr-quote-400-bad_request (sent [GLPTZ 10 mgx2, BAC Water 3 mlx1])' })
+    // Refused at the real order (the quote passed): says so, with PCR's names as sent.
+    const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }] } })
+    const atOrder = await placePcrOrder(pcr(named, fields).fetchFn, request(), TOKEN)
+    expect(atOrder.kind === 'refused' && atOrder.reason).toBe('pcr-order-400-bad_request (sent [GLPTZ 10mgx2, BAC Water 3 mlx1])')
     const unauthorized: Reply = () => Response.json({ error: 'sign_in_required' }, { status: 401 })
     expect(await placePcrOrder(pcr(quote, unauthorized).fetchFn, request(), TOKEN)).toEqual({ kind: 'unauthorized' })
   })
@@ -220,7 +224,7 @@ describe('handleOrderRequest for Peptides CR', () => {
     const refused: Reply = () => Response.json({ error: 'redeem_changed', message: 'Tu saldo cambió.' }, { status: 409 })
     const r = await handleOrderRequest(post(input()), 'pcr', {}, 'staging', pcr(refused).fetchFn)
     expect(r.status).toBe(422)
-    expect(await r.json()).toEqual({ ok: false, error: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-409-redeem_changed' })
+    expect(await r.json()).toEqual({ ok: false, error: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-quote-409-redeem_changed' })
     const unknown = await handleOrderRequest(post(input({ items: [{ ref: 'not-on-the-list', qty: 1 }] })), 'pcr', {}, 'staging', pcr().fetchFn)
     expect(await unknown.json()).toEqual({ ok: false, error: 'invalid', field: 'items' })
     const lost: Reply = () => {
