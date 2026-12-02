@@ -408,6 +408,28 @@ export function paymentSentFor(orderNumber: string): boolean {
   return loadOrderHistory().some((o) => o.orderNumber === orderNumber && o.paymentSent === true)
 }
 
+/**
+ * How long a saved payment link stays good, where the store has said: UPD's live card token lasts 30 minutes (its
+ * developer, November 2026). PCR's pay-page tokens and the ChargX sandbox form (UPD staging) have no stated
+ * lifetime, so no limit is applied to them. Neither store has a way to get a fresh link yet (asked, 1 December 2026).
+ */
+const UPD_LIVE_LINK_MS = 30 * 60_000
+
+/** Whether this order's saved payment link can still be offered ("Pay now"); false when it has none or it expired. */
+export function paymentLinkFresh(
+  order: Pick<PlacedOrder, 'paymentUrl' | 'embedUrl' | 'placedAt'>,
+  brand: BrandId,
+  environment: string | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (order.paymentUrl === undefined && order.embedUrl === undefined) return false
+  if (brand === 'upd' && environment === 'production') {
+    const placed = Date.parse(order.placedAt)
+    return Number.isFinite(placed) && now - placed < UPD_LIVE_LINK_MS
+  }
+  return true
+}
+
 /** Records that an order was paid: on the last order (if it's that one) and in the list. */
 export function markOrderPaid(orderNumber: string): void {
   const last = loadPlacedOrder()

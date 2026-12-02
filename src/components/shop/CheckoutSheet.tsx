@@ -14,6 +14,7 @@ import { formatPrice, type ShopProduct } from '../../lib/shop/catalogue'
 import {
   accountKey,
   markPaymentSent,
+  paymentLinkFresh,
   paymentSentFor,
   arriveByDate,
   cleanPromoCode,
@@ -887,9 +888,12 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
   const needsPayment = payOnPage && hasPaymentLink && !paid
   // The payment form said it went through: confirming it now, so no "Pay now" (nor "Pay now to confirm it").
   const sent = needsPayment && returned === 'success'
-  const offerPay = needsPayment && !sent
+  // A link the store said has expired (UPD live: 30 minutes) isn't offered; the customer is told to contact the store.
+  const linkFresh = paymentLinkFresh(order, BRAND.id, import.meta.env.VITE_APP_ENV)
+  const expired = needsPayment && !sent && !linkFresh
+  const offerPay = needsPayment && !sent && linkFresh
   // Waiting for the payment only where this site hears of it (a card, with its webhook set up).
-  const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked
+  const waiting = needsPayment && order.paymentMethod === 'card' && !order.untracked && !expired
   // The store's total is 0 only when its rewards covered the whole order (it then asks for no payment).
   const nothingToPay = order.totals?.total === 0
   const arrives =
@@ -922,6 +926,8 @@ export function OrderResult({ order, locale, onDone }: { order: PlacedOrder; loc
                   waiting
                   ? null
                   : t('checkout.paymentSent', { store: BRAND.store.name })
+              : expired
+                ? t('checkout.linkExpired', { store: BRAND.store.name })
               : hasPaymentLink
                 ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store: BRAND.store.name })
                 : t('checkout.noPaymentLink', { store: BRAND.store.name })}

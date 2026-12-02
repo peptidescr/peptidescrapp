@@ -3164,3 +3164,18 @@ check (same site key as sign-up/reset, `VITE_TURNSTILE_SITE_KEY`, action `login`
 `signInWithPassword({ email, password, options: { captchaToken } })`; a failed try resets the check (one token per
 try). `captcha_failed` now has its own message. Per store: `BRAND.store.captchaOnSignIn` (PCR true, UPD false: UPD's
 sign-in is unchanged). The Turnstile widget logs Cloudflare's error code to the console (`turnstile: error <code>`).
+
+## Pay now on pending orders (1 December 2026, on `staging`)
+
+A store order still `pending` that was placed from this phone shows "Waiting for payment" in the Orders list, and
+its details offer Pay now with the payment link the store gave when the order was placed (ChargX's form inside the
+app when there is one, else the store's page). Orders placed on the website or another phone have no link here.
+After the payment form says it went through, the sheet says so instead of offering Pay now again.
+
+**Stale links:** UPD's live card token lasts 30 minutes (its developer), so on UPD production the link isn't
+offered after that and the customer is told to contact the store (`paymentLinkFresh`). PCR's pay-page tokens and
+the ChargX sandbox form have no stated lifetime, so no limit is applied. Neither store has a way to get a fresh
+link for an existing order; both developers were asked (lifetimes, and an endpoint such as `POST /api/orders/pay`
+with the customer's token and order number). With one, Pay now would fetch a fresh link on each tap.
+
+**Not checked in a browser** (needs a store sign-in with a pending order). Typecheck, lint and tests pass.

@@ -1086,6 +1086,7 @@
     "confirmingPayment": "Pago enviado. Confirmándolo…",
     "paymentSent": "Pago enviado. {{store}} te manda el recibo por correo cuando se confirme.",
     "paymentCancelled": "Pago cancelado. Podés pagar cuando quieras desde acá.",
+    "linkExpired": "El enlace de pago de este pedido venció. Contactá a {{store}} para pagarlo.",
     "securePayment": "Pago seguro",
     "securePaymentNote": "La tarjeta se escribe en la página del proveedor de pagos, nunca en la app.",
     "openPaymentInBrowser": "¿Problemas para pagar acá? Abrí la página de pago en tu navegador",

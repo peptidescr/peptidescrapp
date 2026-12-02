@@ -1,16 +1,32 @@
-import { ChevronRight, Loader2, Package } from 'lucide-react'
+import { ChevronRight, ExternalLink, Loader2, Package } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BRAND } from '@/brand'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
+import { PaymentFrame } from './PaymentFrame'
 import { formatPrice } from '../../lib/shop/catalogue'
-import { loadOrderHistoryFor, type PlacedOrder } from '../../lib/shop/checkout'
+import { loadOrderHistoryFor, markPaymentSent, paidOnStorePage, paymentLinkFresh, paymentSentFor, type PlacedOrder } from '../../lib/shop/checkout'
 import { useStoreOrders, type StoreOrder } from '../../lib/shop/storeOrders'
 import { useStoreCustomer } from '../../lib/store/session'
 import type { Locale } from '../../lib/units'
 
 /** The store's statuses the app has words for (UPD's admin list, November 2026); any other is shown as sent. */
 const KNOWN_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'refunded']
+
+/**
+ * A store order still waiting for payment ("pending") that was placed from this phone: the order as the phone kept
+ * it, with the payment link the store gave then. Only the store's status says it's unpaid; the phone's copy says
+ * where to pay. Orders placed on the website or another phone have no link here.
+ */
+function payableOrder(order: StoreOrder, local: PlacedOrder[]): PlacedOrder | undefined {
+  if (order.status !== 'pending') return undefined
+  const mine = local.find((o) => o.orderNumber === order.orderNumber)
+  if (!mine || mine.paid || !paidOnStorePage(mine.paymentMethod)) return undefined
+  return mine.paymentUrl !== undefined || mine.embedUrl !== undefined ? mine : undefined
+}
 
 /**
  * The Shop's Orders view: the customer's past orders, newest first. The store's own list when the app can read it
@@ -44,19 +60,23 @@ export function OrdersView({ locale, version, onOpenOrder }: { locale: Locale; v
     return (
       <>
         <ul className="flex flex-col gap-2">
-          {store.orders.map((order) => (
-            <li key={order.orderNumber}>
-              <Row
-                title={t('checkout.orderShort', { number: order.orderNumber })}
-                detail={[date(order.date), t('orders.items', { count: order.items.reduce((n, i) => n + i.qty, 0) })].join(' · ')}
-                status={statusLabel(order.status, t)}
-                amount={order.total !== undefined ? formatPrice({ currency: order.currency, amount: order.total }, locale) : undefined}
-                onOpen={() => setOpenStore(order)}
-              />
-            </li>
-          ))}
+          {store.orders.map((order) => {
+            const payable = payableOrder(order, local)
+            return (
+              <li key={order.orderNumber}>
+                <Row
+                  title={t('checkout.orderShort', { number: order.orderNumber })}
+                  detail={[date(order.date), t('orders.items', { count: order.items.reduce((n, i) => n + i.qty, 0) })].join(' · ')}
+                  status={payable ? t('checkout.statusWaiting') : statusLabel(order.status, t)}
+                  warn={payable !== undefined}
+                  amount={order.total !== undefined ? formatPrice({ currency: order.currency, amount: order.total }, locale) : undefined}
+                  onOpen={() => setOpenStore(order)}
+                />
+              </li>
+            )
+          })}
         </ul>
-        <StoreOrderSheet order={openStore} locale={locale} onClose={() => setOpenStore(null)} />
+        <StoreOrderSheet order={openStore} payable={openStore ? payableOrder(openStore, local) : undefined} locale={locale} onClose={() => setOpenStore(null)} />
       </>
     )
   }
@@ -128,8 +148,11 @@ function Detail({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** A store order's lines, status, total, tracking number, payment method and delivery address. */
-function StoreOrderSheet({ order, locale, onClose }: { order: StoreOrder | null; locale: Locale; onClose: () => void }) {
+/**
+ * A store order's lines, status, total, tracking number, payment method and delivery address; Pay now while it waits
+ * for payment and this phone has its link (see payableOrder).
+ */
+function StoreOrderSheet({ order, payable, locale, onClose }: { order: StoreOrder | null; payable?: PlacedOrder; locale: Locale; onClose: () => void }) {
   const { t } = useTranslation()
   const money = (amount: number) => formatPrice({ currency: order?.currency ?? 'USD', amount }, locale)
   return (
@@ -168,7 +191,62 @@ function StoreOrderSheet({ order, locale, onClose }: { order: StoreOrder | null;
             </dl>
           </SheetBody>
         )}
+        {/* A new key per order: what the payment form said belongs to that order only. */}
+        {order && payable && <PayPending key={payable.orderNumber} order={payable} />}
       </SheetContent>
     </Sheet>
+  )
+}
+
+/**
+ * Pay now for an order still waiting for payment: the store's link saved when the order was placed (ChargX's form
+ * inside the app when there is one). Not offered once the payment form said it went through, nor when the store said
+ * the link has expired (paymentLinkFresh): then the customer is told to contact the store.
+ */
+function PayPending({ order }: { order: PlacedOrder }) {
+  const { t } = useTranslation()
+  const [paying, setPaying] = useState(false)
+  const [sent, setSent] = useState(() => order.paymentSent === true || paymentSentFor(order.orderNumber))
+  const fresh = paymentLinkFresh(order, BRAND.id, import.meta.env.VITE_APP_ENV)
+  const bank = order.paymentMethod === 'sinpe' || order.paymentMethod === 'bank_transfer'
+  const store = BRAND.store.name
+  return (
+    <div className="flex shrink-0 flex-col gap-3 border-t border-border/60 px-5 pb-5 pt-3">
+      <p aria-live="polite" className="text-sm leading-relaxed text-foreground">
+        {sent
+          ? t('checkout.paymentSent', { store })
+          : fresh
+            ? t(bank ? 'checkout.bankNext' : 'checkout.payNext', { store })
+            : t('checkout.linkExpired', { store })}
+      </p>
+      {!sent &&
+        fresh &&
+        (order.embedUrl ? (
+          <Button fullWidth onClick={() => setPaying(true)}>
+            {t('checkout.payNow')}
+          </Button>
+        ) : (
+          <a href={order.paymentUrl} target="_blank" rel="noopener noreferrer" className={buttonVariants({ fullWidth: true })}>
+            <ExternalLink />
+            {t('checkout.payNow')}
+          </a>
+        ))}
+      {order.embedUrl && (
+        <PaymentFrame
+          open={paying}
+          url={order.embedUrl}
+          fallbackUrl={order.paymentUrl ?? order.embedUrl}
+          orderNumber={order.orderNumber}
+          onOpenChange={setPaying}
+          onReturn={(result) => {
+            setPaying(false)
+            if (result === 'success') {
+              markPaymentSent(order.orderNumber)
+              setSent(true)
+            }
+          }}
+        />
+      )}
+    </div>
   )
 }

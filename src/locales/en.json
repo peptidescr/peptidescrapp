@@ -1086,6 +1086,7 @@
     "confirmingPayment": "Payment sent. Confirming it…",
     "paymentSent": "Payment sent. {{store}} will email your receipt once it goes through.",
     "paymentCancelled": "Payment cancelled. You can pay any time from here.",
+    "linkExpired": "The payment link for this order has expired. Contact {{store}} to pay for it.",
     "securePayment": "Secure payment",
     "securePaymentNote": "Your card is typed on the payment provider’s page, never in the app.",
     "openPaymentInBrowser": "Trouble paying here? Open the payment page in your browser",

@@ -15,6 +15,7 @@ import {
   markOrderPaid,
   markPaymentSent,
   MAX_KEPT_ORDERS,
+  paymentLinkFresh,
   paymentSentFor,
   placeOrder,
   readOrderResponse,
@@ -287,6 +288,24 @@ describe('the last order and the customer, kept on the phone', () => {
     saveCustomer({ ...jane, phone: '4055550134' })
     // PCR needs the number in international form, so a US-style number isn't enough there.
     expect(loadSavedCustomer('pcr')).toBeNull()
+  })
+})
+
+describe('paymentLinkFresh', () => {
+  const placedAt = '2026-12-01T15:00:00.000Z'
+  const at = (minutes: number) => Date.parse(placedAt) + minutes * 60_000
+
+  it("offers UPD's live card link for 30 minutes, as UPD's token lasts", () => {
+    const order = { placedAt, paymentUrl: 'https://usapeptidedepot.com/pay' }
+    expect(paymentLinkFresh(order, 'upd', 'production', at(29))).toBe(true)
+    expect(paymentLinkFresh(order, 'upd', 'production', at(30))).toBe(false)
+    expect(paymentLinkFresh({ ...order, placedAt: 'not a date' }, 'upd', 'production', at(1))).toBe(false)
+  })
+
+  it('sets no limit where none was stated (PCR, UPD staging), and never offers a missing link', () => {
+    expect(paymentLinkFresh({ placedAt, paymentUrl: 'https://catalog.peptidescostarica.net/pay-bank' }, 'pcr', 'production', at(600))).toBe(true)
+    expect(paymentLinkFresh({ placedAt, embedUrl: 'https://chargx.io/form' }, 'upd', 'staging', at(600))).toBe(true)
+    expect(paymentLinkFresh({ placedAt }, 'pcr', 'staging', at(1))).toBe(false)
   })
 })
 
