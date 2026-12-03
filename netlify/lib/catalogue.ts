@@ -85,9 +85,11 @@ export type FetchLike = (
 /** Peptides CR's own product list, in UPD's format plus vial sizes (its developer, 21 November 2026). */
 const PCR_PRODUCTS_URL = 'https://peptidescostarica.net/api/products/'
 const PCR_PRODUCT_PAGE = 'https://peptidescostarica.net/product/'
+const PCR_SITE = 'https://peptidescostarica.net'
 /** The bare domain 308-redirects here; asking the final host directly saves a round trip. */
 const UPD_PRODUCTS_URL = 'https://www.usapeptidedepot.com/api/products'
 const UPD_PRODUCT_PAGE = 'https://www.usapeptidedepot.com/product/'
+const UPD_SITE = 'https://www.usapeptidedepot.com'
 
 /** Sizes kept per product; PCR's longest list is 7 (November 2026). */
 const MAX_SIZES = 20
@@ -161,6 +163,21 @@ function httpsUrl(value: unknown): string | undefined {
   }
 }
 
+/**
+ * A full https link, or a path on the store's own site ("/coas/selank-10mg.jpg", as UPD gives about half its COAs,
+ * December 2026) made into a full link on that site. A protocol-relative "//host/…" is refused: it could point anywhere.
+ */
+function storeFileUrl(value: unknown, site: string): string | undefined {
+  if (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && value.length <= 500) {
+    try {
+      return new URL(value, site).href
+    } catch {
+      return undefined
+    }
+  }
+  return httpsUrl(value)
+}
+
 /** The name and slug both stores' /api/products give, or undefined for a hidden, inactive or unsafe entry. */
 function readListedProduct(raw: unknown): { raw: Record<string, unknown>; name: string; slug: string } | undefined {
   if (!isRecord(raw)) return undefined
@@ -172,7 +189,7 @@ function readListedProduct(raw: unknown): { raw: Record<string, unknown>; name: 
 }
 
 /** The fields both stores' /api/products share (same format), apart from the name, price and stock. */
-function readSharedFields(product: StoreProduct, raw: Record<string, unknown>): void {
+function readSharedFields(product: StoreProduct, raw: Record<string, unknown>, site: string): void {
   const sku = text(raw.sku)
   if (sku) product.sku = sku
   const category = text(raw.category)
@@ -190,7 +207,7 @@ function readSharedFields(product: StoreProduct, raw: Record<string, unknown>): 
   if (descriptionEn) product.descriptionEn = descriptionEn
   const descriptionEs = text(raw.description_es, MAX_DESCRIPTION)
   if (descriptionEs) product.descriptionEs = descriptionEs
-  const coaUrl = httpsUrl(raw.coa_url)
+  const coaUrl = storeFileUrl(raw.coa_url, site)
   if (coaUrl) product.coaUrl = coaUrl
 }
 
@@ -208,7 +225,7 @@ export function fromUpdProduct(input: unknown): StoreProduct | null {
   if (!listed) return null
   const { raw, name, slug } = listed
   const product: StoreProduct = { name, slug, inStock: raw.in_stock === true, url: UPD_PRODUCT_PAGE + slug, orderRef: slug }
-  readSharedFields(product, raw)
+  readSharedFields(product, raw, UPD_SITE)
   readListPrice(product, raw)
   const stock = wholeCount(raw.stock_count)
   if (stock !== undefined) product.stock = stock
@@ -230,7 +247,7 @@ export function fromPcrProduct(input: unknown): StoreProduct[] {
   if (!listed) return []
   const { raw, name, slug } = listed
   const base: StoreProduct = { name, slug, inStock: raw.in_stock === true, url: `${PCR_PRODUCT_PAGE}${slug}/`, orderRef: slug }
-  readSharedFields(base, raw)
+  readSharedFields(base, raw, PCR_SITE)
   const stock = wholeCount(raw.stock_count)
   const sizes = Array.isArray(raw.sizes) ? raw.sizes.filter(isRecord).slice(0, MAX_SIZES) : []
   if (sizes.length === 0) {
