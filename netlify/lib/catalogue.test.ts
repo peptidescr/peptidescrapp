@@ -137,6 +137,12 @@ describe('shop fields', () => {
     expect(unsafe?.imageUrl).toBeUndefined()
     expect(unsafe?.coaUrl).toBeUndefined()
   })
+
+  it("makes a COA path on UPD's own site into a full link, and refuses one that could point elsewhere", () => {
+    expect(fromUpdProduct({ ...upd, coa_url: '/coas/selank-10mg.jpg' })?.coaUrl).toBe('https://www.usapeptidedepot.com/coas/selank-10mg.jpg')
+    expect(fromUpdProduct({ ...upd, coa_url: '//evil.example/coa.pdf' })?.coaUrl).toBeUndefined()
+    expect(fromUpdProduct({ ...upd, coa_url: 'coas/no-slash.jpg' })?.coaUrl).toBeUndefined()
+  })
 })
 
 describe('fetchers', () => {
