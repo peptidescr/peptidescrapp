@@ -2152,7 +2152,7 @@ developer:
 ## Retention redesign, Part A (October 2026)
 
 The client approved four screens in two brand skins (Home + reorder, Rewards, Refer & earn, the
-calculator); the screenshots are in `docs/design/retention/` and were the visual spec. Part A is the
+calculator); the screenshots were in `docs/design/retention/` (removed 2 December 2026; still in git history) and were the visual spec. Part A is the
 look and navigation for both brands with every existing feature kept. Part B (store sign-in, Your
 usual + reorder, rewards, referrals, the in-app Shop) and Part C (UPD store connection) are later.
 No commerce UI is built or shown: only seams, hidden behind `BRAND.features.store`.

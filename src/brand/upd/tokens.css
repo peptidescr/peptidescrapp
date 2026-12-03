@@ -3,7 +3,8 @@
  *
  * USA Peptide Depot (usapeptidedepot.com), light look (retention redesign,
  * Part A). The values were sampled pixel-for-pixel from the client-approved
- * screens in docs/design/retention/upd/, which match the live site's own
+ * screens in docs/design/retention/upd/ (removed 2 December 2026; still in git
+ * history), which match the live site's own
  * colours (computed styles read via headless Chrome for the rebrand):
  *   forest   #1f4233  — the hero band, primary buttons, selected chips, active
  *                       tab: their header green and the logo tile's own colour
