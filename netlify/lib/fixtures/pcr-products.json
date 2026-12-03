@@ -1,160 +1,146 @@
-[
-  {
-    "id": 33053,
-    "name": "VIP 5 mg",
-    "slug": "vip-5-mg",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/vip-5-mg/",
-    "sku": "vip-5-mg",
-    "categories": [
+{
+  "data": {
+    "products": [
       {
-        "id": 30,
-        "name": "Nootropic &amp; Neuropeptides",
-        "slug": "peptide-for-cognitive-function"
-      }
-    ],
-    "is_in_stock": false
-  },
-  {
-    "id": 32994,
-    "name": "AA Water 3ml",
-    "slug": "aa-water-3ml",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/aa-water-3ml/",
-    "sku": "aa-water-3ml",
-    "categories": [
-      {
-        "id": 25,
-        "name": "Bacteriostatic Water",
-        "slug": "bac-water"
-      }
-    ],
-    "is_in_stock": false
-  },
-  {
-    "id": 26438,
-    "name": "Tirzepatide 60mg",
-    "slug": "tirzepatide-60mg",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/tirzepatide-60mg/",
-    "sku": "TIRZEPATIDE-60MG",
-    "categories": [
-      {
-        "id": 43,
-        "name": "Cardiovascular Research Compounds",
-        "slug": "peptide-for-cardiovascular"
-      }
-    ],
-    "is_in_stock": true
-  },
-  {
-    "id": 26278,
-    "name": "HGH 50 IU (Pfizer Brand Genotropin)",
-    "slug": "hgh-50-iu-pfizer-brand-genotropin",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/hgh-50-iu-pfizer-brand-genotropin/",
-    "sku": "HGH-50-IU-PFIZER-GENOTROPIN",
-    "categories": [
-      {
-        "id": 23,
-        "name": "Somatropin &amp; Related Compounds",
-        "slug": "hgh-human-growth-hormone"
-      }
-    ],
-    "is_in_stock": true
-  },
-  {
-    "id": 18805,
-    "name": "MT-II",
-    "slug": "mt-ii",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/mt-ii/",
-    "sku": "mt-ii",
-    "categories": [
-      {
-        "id": 24,
-        "name": "Copper &amp; Dermatological Peptides",
-        "slug": "peptides-for-skin"
+        "id": "32462e2e-b79a-44f9-8abc-949b9e65eed6",
+        "slug": "glptz",
+        "name": "GLPTZ",
+        "category": "Metabolic & GLP-1 Compounds",
+        "category_slug": "metabolic-glp-1-compounds",
+        "price": 155,
+        "sale_price": null,
+        "in_stock": true,
+        "stock_count": 128,
+        "image": "https://cbanvzipzfmllexraiei.supabase.co/storage/v1/object/public/product-pics/1794831213036-veuenk.png",
+        "description": "",
+        "description_en": null,
+        "description_es": null,
+        "coa_url": null,
+        "is_active": true,
+        "is_hidden": false,
+        "url": "https://peptidescostarica.net/product/glptz/",
+        "sizes": [
+          {
+            "size": "10 mg",
+            "price": 155,
+            "in_stock": true
+          },
+          {
+            "size": "15 mg",
+            "price": 185,
+            "in_stock": true
+          },
+          {
+            "size": "20 mg",
+            "price": 200,
+            "in_stock": true
+          },
+          {
+            "size": "30 mg",
+            "price": 225,
+            "in_stock": true
+          },
+          {
+            "size": "40 mg",
+            "price": 245,
+            "in_stock": false
+          },
+          {
+            "size": "60 mg",
+            "price": 285,
+            "in_stock": false
+          },
+          {
+            "size": "120 mg",
+            "price": 375,
+            "in_stock": false
+          }
+        ]
       },
       {
-        "id": 27,
-        "name": "Reproductive Signalling Peptides",
-        "slug": "peptides-for-fertility"
-      }
-    ],
-    "is_in_stock": true
-  },
-  {
-    "id": 15061,
-    "name": "Lipotropic Blend 10ml",
-    "slug": "fat-blaster-10ml",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/fat-blaster-10ml/",
-    "sku": "lipotropic-blend-10ml",
-    "categories": [],
-    "is_in_stock": true
-  },
-  {
-    "id": 8177,
-    "name": "GLP-1 10mg",
-    "slug": "reta-10mg",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/reta-10mg/",
-    "sku": "glp-1-10mg",
-    "categories": [
-      {
-        "id": 43,
-        "name": "Cardiovascular Research Compounds",
-        "slug": "peptide-for-cardiovascular"
-      }
-    ],
-    "is_in_stock": true
-  },
-  {
-    "id": 146,
-    "name": "GHK-CU 50mg",
-    "slug": "ghk-cu-50mg",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/ghk-cu-50mg/",
-    "sku": "GHK-CU-50MG",
-    "categories": [
-      {
-        "id": 20,
-        "name": "Collagen Peptides",
-        "slug": "collagen-peptides"
+        "id": "178a4cf1-8c13-42b0-8928-4e18683ba535",
+        "slug": "bpc-157",
+        "name": "BPC-157",
+        "category": "Tissue Repair Compounds",
+        "category_slug": "tissue-repair-compounds",
+        "price": 90,
+        "sale_price": null,
+        "in_stock": true,
+        "stock_count": 11,
+        "image": "https://cbanvzipzfmllexraiei.supabase.co/storage/v1/object/public/product-pics/1792961218415-hnx039.png",
+        "description": "BPC-157 (Body Protection Compound-157) is a synthetic 15-amino-acid peptide derived from a gastric protein sequence studied for tissue-healing and cytoprotectiv",
+        "description_en": "BPC-157 (Body Protection Compound-157) is a synthetic 15-amino-acid peptide derived from a gastric protein sequence studied for tissue-healing and cytoprotectiv",
+        "description_es": "El BPC-157 (Body Protection Compound-157) es un péptido sintético de 15 aminoácidos derivado de una secuencia de proteína gástrica, estudiado por sus propiedade",
+        "coa_url": "https://peptidescostarica.net/wp-content/uploads/2026/02/COA-of-BPC-157-10mg.pdf",
+        "is_active": true,
+        "is_hidden": false,
+        "url": "https://peptidescostarica.net/product/bpc-157/",
+        "sizes": [
+          {
+            "size": "10 mg",
+            "price": 90,
+            "in_stock": true
+          }
+        ]
       },
       {
-        "id": 24,
-        "name": "Copper &amp; Dermatological Peptides",
-        "slug": "peptides-for-skin"
+        "id": "79e4feaa-909b-4576-b54a-70df53d1ee99",
+        "slug": "kisspeptin-10",
+        "name": "Kisspeptin-10",
+        "category": "Reproductive Signalling Peptides",
+        "category_slug": "reproductive-signalling-peptides",
+        "price": 130,
+        "sale_price": null,
+        "in_stock": true,
+        "stock_count": 99,
+        "image": "https://cbanvzipzfmllexraiei.supabase.co/storage/v1/object/public/product-pics/1793005002318-vuaj5z.png",
+        "description": "Kisspeptin is a brain signaling peptide that plays a critical role in reproductive hormone regulation. It works upstream of GnRH to control the hormone signalin",
+        "description_en": "Kisspeptin is a brain signaling peptide that plays a critical role in reproductive hormone regulation. It works upstream of GnRH to control the hormone signalin",
+        "description_es": "La kisspeptina es un péptido de señalización cerebral que desempeña un papel fundamental en la regulación de las hormonas reproductivas. Actúa antes que la GnRH",
+        "coa_url": "https://peptidescostarica.net/wp-content/uploads/2026/04/COA-kisspeptin-10-10mg.pdf",
+        "is_active": true,
+        "is_hidden": false,
+        "url": "https://peptidescostarica.net/product/kisspeptin-10/",
+        "sizes": [
+          {
+            "size": "10 mg",
+            "price": 130,
+            "in_stock": true
+          }
+        ]
       },
       {
-        "id": 22,
-        "name": "Copper Peptides",
-        "slug": "copper-peptides"
-      },
-      {
-        "id": 26,
-        "name": "Tissue Repair Compounds",
-        "slug": "peptides-for-healing"
+        "id": "c9d4cfaf-8e27-4762-8489-9ebf19589f23",
+        "slug": "bac-water",
+        "name": "BAC Water",
+        "category": "Bacteriostatic Water",
+        "category_slug": "bacteriostatic-water",
+        "price": 10,
+        "sale_price": null,
+        "in_stock": true,
+        "stock_count": null,
+        "image": "https://cbanvzipzfmllexraiei.supabase.co/storage/v1/object/public/product-pics/1793005089749-2waxyl.png",
+        "description": "BAC water, short for bacteriostatic water, is sterile water mixed with 0.9% benzyl alcohol. The alcohol acts as a preservative that prevents bacteria from growi",
+        "description_en": "BAC water, short for bacteriostatic water, is sterile water mixed with 0.9% benzyl alcohol. The alcohol acts as a preservative that prevents bacteria from growi",
+        "description_es": "El agua BAC, abreviatura de agua bacteriostática, es agua estéril mezclada con un 0,9 % de alcohol bencílico. El alcohol actúa como conservante, impidiendo el c",
+        "coa_url": "https://peptidescostarica.net/wp-content/uploads/2026/04/BAC-Water-10ml-1.pdf",
+        "is_active": true,
+        "is_hidden": false,
+        "url": "https://peptidescostarica.net/product/bac-water/",
+        "sizes": [
+          {
+            "size": "3 ml",
+            "price": 10,
+            "in_stock": true
+          },
+          {
+            "size": "10 ml",
+            "price": 20,
+            "in_stock": true
+          }
+        ]
       }
     ],
-    "is_in_stock": true
-  },
-  {
-    "id": 140,
-    "name": "HCG 10,000 IU",
-    "slug": "hcg-10000-iu",
-    "type": "simple",
-    "permalink": "https://peptidescostarica.net/product/hcg-10000-iu/",
-    "sku": "HCG-10-000-IU",
-    "categories": [
-      {
-        "id": 27,
-        "name": "Reproductive Signalling Peptides",
-        "slug": "peptides-for-fertility"
-      }
-    ],
-    "is_in_stock": true
+    "count": 4
   }
-]
+}

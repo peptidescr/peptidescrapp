@@ -46,6 +46,8 @@ import {
   requestNotificationPermission,
   sendTestNotification,
 } from '../lib/notifications'
+import { signOutStoreCustomer, STORE_SIGN_IN, useStoreCustomer } from '../lib/store/session'
+import { SignInButtons } from '../components/shop/StoreSignIn'
 import { applyTheme, resolveTheme, THEME_SWITCHING_ENABLED } from '../lib/theme'
 import type { Locale, ThemeMode } from '../lib/units'
 import { updateSettings, useSettings } from '../lib/useSettings'
@@ -56,6 +58,7 @@ export function SettingsScreen() {
   return (
     <div className="flex flex-col gap-6 px-4 pb-6 pt-2">
       <AppHeader title={t('nav.settings')} />
+      {BRAND.features.store && <StoreAccountSection />}
       <PreferencesSection />
       <NotificationsSection />
       <InstallSection />
@@ -82,6 +85,39 @@ function SectionCard({ title, children }: { title: string; children: ReactNode }
         <CardContent>{children}</CardContent>
       </Card>
     </section>
+  )
+}
+
+/**
+ * The store account (Part B): who is signed in, and signing out. Both stores
+ * sign in with their own customer accounts once the build has the store's
+ * Supabase settings (src/lib/store/session.ts); without them this says sign-in
+ * is coming.
+ */
+function StoreAccountSection() {
+  const { t } = useTranslation()
+  const customer = useStoreCustomer()
+  return (
+    <SectionCard title={t('account.title', { store: BRAND.store.name })}>
+      {customer ? (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-foreground">{customer.name ?? customer.email}</p>
+            <p className="truncate text-sm text-muted-foreground">{customer.name ? customer.email : t('account.signedIn')}</p>
+          </div>
+          <Button variant="secondary" size="sm" className="shrink-0" onClick={() => void signOutStoreCustomer()}>
+            {t('account.signOut')}
+          </Button>
+        </div>
+      ) : STORE_SIGN_IN ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">{t('account.signInBody', { store: BRAND.store.name })}</p>
+          <SignInButtons className="flex flex-wrap gap-2" />
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('account.comingSoon', { store: BRAND.store.name })}</p>
+      )}
+    </SectionCard>
   )
 }
 

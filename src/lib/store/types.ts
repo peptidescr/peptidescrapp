@@ -21,7 +21,8 @@
 /** Money in whole minor units (cents), so there is never a float to round. */
 export type Cents = number
 
-export type Tier = 'bench' | 'lab' | 'institute'
+/** A tier id as the store names it; the store sets the tiers (rules.ts). */
+export type Tier = string
 
 export interface StoreProfile {
   id: string

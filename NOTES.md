@@ -2152,7 +2152,7 @@ developer:
 ## Retention redesign, Part A (October 2026)
 
 The client approved four screens in two brand skins (Home + reorder, Rewards, Refer & earn, the
-calculator); the screenshots are in `docs/design/retention/` and were the visual spec. Part A is the
+calculator); the screenshots were in `docs/design/retention/` (removed 2 December 2026; still in git history) and were the visual spec. Part A is the
 look and navigation for both brands with every existing feature kept. Part B (store sign-in, Your
 usual + reorder, rewards, referrals, the in-app Shop) and Part C (UPD store connection) are later.
 No commerce UI is built or shown: only seams, hidden behind `BRAND.features.store`.
@@ -2501,6 +2501,542 @@ migration and legacy backup reading came over unchanged. Checked: 455 tests, lin
 375 and PCR Spanish 320, the legacy migration, the barrel row per type, the 3 mL graphic, the fallback to 1 mL
 and the size surviving a reload.
 
+## Part B, phase B0 (October 2026)
+
+What was agreed with the developer: the stores keep accounts, points, credit and referral records (Option A;
+the app shows them and we write the API spec their developers build), guest checkout comes before accounts,
+and B0 is shippable to the live sites on its own while the rest continues on `staging`. Live builds have the
+store flag off, so of B0 a customer only sees the theme toggle on Home and the "order by" dates.
+
+- **Theme toggle on Home's top bar**, beside the bell and Settings (`HeroHeader` `onToggleTheme`), as every
+  other page has in its app bar. With the back arrow and four buttons on a 320px phone the logo shrinks
+  (UPD's wordmark to about 80px) instead of pushing the row off screen.
+- **Shipping time:** `shippingDays: 3` for both brands (the client said 2–3 days), so low-vial alerts now show
+  the last day to order.
+- **Catalogue with shop fields:** `/api/catalogue` products gain optional `id`, `price` / `regularPrice` (with
+  their currency: PCR's WooCommerce feed is in colones, UPD's in dollars; display only), image links, a plain-text
+  description (`descriptionEn`/`Es` where UPD gives them), `stock` and `coaUrl`. Still public feeds only: **B0
+  needs no keys.** PCR's partner API (USD prices, Spanish descriptions, the product ids its order endpoint needs)
+  comes in with checkout. Until then PCR's product text and category names are the store's own English.
+- **Shop, browse only**, behind `VITE_STORE_ENABLED`: grid with image, price, "was" price, stock; the store's
+  categories as chips; accent-insensitive search; a product sheet with description, COA and a button to the
+  product on the store (WhatsApp when there's no page). `src/lib/shop/catalogue.ts` is the data side, tested.
+- **Signing helpers** (`netlify/lib/signing.ts`, unused until checkout): PCR's partner HMAC and the ChargX
+  webhook check as UPD documents it (`timestamp.body`, `v1=` hex, five-minute replay window, constant-time),
+  plus an environment reader that never prints a value. Tests use made-up secrets. Whether PCR's webhooks use the
+  same scheme is to be confirmed against a real sandbox event.
+- **Rules as data** (`src/lib/store/rules.ts`): $50 = 1 point, 1 point = $1; referrals per the head of growth's
+  spreadsheet ($20, +$25 at 5, +$75 at 10, Lab tier for 12 months at 25, no friend discount, affiliate wins).
+  The helpers reproduce the spreadsheet's payout table. **Unconfirmed:** tier thresholds (placeholders $2,500 /
+  $7,500 of spend a year, since point thresholds no longer make sense at $50 a point) and the friend's minimum
+  first order ($100 in the sheet, $75 in the client's summary).
+- **Keys:** the store API documents carry live keys. None is in the repo, and none should be: live and sandbox
+  keys go into Netlify's environment variables, entered by whoever holds them.
+
+**Also merged first:** `main`'s syringe sizes into `staging` (see "Syringe sizes merged into staging").
+
+**Verified:** typecheck, 484 tests, lint, i18n parity, both builds (the store flag compiles to `false`). In a
+headless browser with the flag on: UPD at 375 (light) and 320 (dark), PCR in Spanish at 320 — products, images,
+categories, search, the sheet and its store link, no horizontal scroll, no small targets, no low contrast, no
+console errors. The Home toggle on both brands at 320, with and without the back arrow.
+
+**Next (B1, guest checkout), waiting on the client:** whether test orders and leads hit their real CRM and
+staff; how a UPD card payment is tied to an order (ask for a `paymentUrl` like PCR's); order status (paid,
+delivered, refunded); the webhook setup on both sides; PCR's display currency.
+
+## Part B, phase B1: guest checkout (October 2026, on `staging`)
+
+Cart, customer details, order with the store, payment on the store's own page, "paid" when ChargX says so.
+No accounts yet: both stores' customers check out as guests today. Behind `VITE_STORE_ENABLED` like the rest
+of the Shop, and **off on every site unless its runtime environment turns it on** (below).
+
+**Read from the API docs, not asked of the client:** orders and leads on both stores are live (staff alerts,
+emails, CRM), with no test mode; PCR holds a card order's notifications until it's paid; the only payment
+event either names is `payment.succeeded`, and neither has an order-status endpoint; PCR charges in USD.
+**Working assumption (agreed with the developer):** UPD's order API will return a `paymentUrl` like PCR's.
+Its doc shows none today, and ChargX's own checkout has no field to tie a payment to a UPD order, so the app
+never charges through ChargX directly. Until UPD adds the link, a UPD card order says the store will contact
+the customer to take payment.
+
+- **Server** (`netlify/lib/checkout.ts`, function `/api/orders`): validates the cart and details per store
+  (PCR: international phone, free-text address, card or WhatsApp; UPD: US state and ZIP, card only; both: the
+  research-use confirmation, 1–50 lines of 1–100), builds each store's documented order (PCR signed over the
+  exact body; no prices ever sent), and reads the answer into placed / refused (the store's message, shown as
+  it is, as PCR asks) / **unconfirmed**. A timeout or an unclear answer is "unconfirmed", never "failed": the
+  order may exist, so the app offers no retry and points to the store instead. Payment links are kept only on
+  the store's own hosts or ChargX's. Same-origin requests only; Netlify rate limit of 5 a minute per visitor.
+  Logs name the order number and outcome, never a key, a body or a customer's details.
+- **The safety switches** (`checkoutSettings`, runtime environment only, see `.env.example`):
+  `STORE_CHECKOUT=sandbox` is the only value accepted (there is no live mode in the code; adding one is a
+  deliberate change); PCR needs its **sandbox** partner key, and a `pk_live_` key is refused; UPD, whose order
+  API has no sandbox at all, also needs `UPD_LIVE_ORDERS_OK=true`, to be set only once the store agrees how
+  test orders are handled.
+- **Catalogue:** with PCR's sandbox key set, products come from the partner API (ids the order API takes, USD,
+  descriptions in both languages). The partner endpoint answered 404 on 27 October, so the parser follows the
+  documented shape and falls back to the public feed, browse-only, if the API fails. Products carry an
+  `orderRef` (PCR's partner id, UPD's slug) only from sources the store takes orders against, and the response
+  says `checkout: true` only when the site can take orders, so the app never shows a cart it can't send.
+- **Payments** (`netlify/lib/payments.ts`): `/api/chargx-webhook` verifies the signature (`CHARGX_WEBHOOK_SECRET`)
+  and records `payment.succeeded` against the order number, found by its prefix (`PTR-` / `USP-`) wherever
+  it sits in the event, since neither doc shows the payload. SKU fields are never read (UPD's SKUs also
+  start `USP-`). An event without one logs its field names, not values, so the first real sandbox event shows
+  the shape. `/api/order-status?order=` answers `{ paid }` and nothing else.
+- **App:** `src/lib/shop/cart.ts` (references and quantities in localStorage; prices always from today's
+  catalogue), `src/lib/shop/checkout.ts`, `useOrderPaid` (polls every 5 s while visible, for up to 30
+  minutes), `CheckoutSheet` (cart → details → result) and the Shop's cart bar, add-to-cart in the product
+  sheet, and the last order's card for a day. "Pay now" opens the store's page from the customer's own tap.
+  No receipt or confirmation is ever sent from the app: both stores send their own.
+- **Local testing:** `STORE_CHECKOUT_MOCK=1` with `VITE_STORE_ENABLED=true` on `npm run dev:pcr` / `dev:upd`
+  serves `/api/orders` and `/api/order-status` from a pretend store (`netlify/lib/mockStore.ts`) that never
+  touches a network. Orders count as paid after 8 seconds, and a customer named "Refuse" is refused.
+
+**Verified:** typecheck, 520 tests (the server tests use a fake store; nothing in them reaches a network),
+lint, i18n parity, both builds (store flag `false`, no mock code in the bundle). Against the mock store in a
+headless browser: UPD at 375 (light) and PCR in Spanish at 320 (dark) through cart, validation, order,
+"Pay now" (not followed), paid, and the last-order card; the store's refusal message. No horizontal scroll,
+small targets, low contrast or console errors.
+
+**Before the first real sandbox order (`staging` deploy):** the client agrees how test orders are handled
+(they reach real staff); the keys go into the staging site's environment; the webhook URL goes to PCR, and
+for UPD a webhook is created in its sandbox ChargX store (dashboard access needed); UPD adds `paymentUrl`.
+Then check against real responses: the partner product list's envelope, UPD's error shape, the webhook payload
+and its order reference, and whether PCR's webhook signature matches UPD's documented scheme.
+
+### Fixes after first use of B1 (October 2026)
+
+- **Reorder sent UPD users to Peptides CR.** The store catalogue's once-an-hour throttle was one timestamp per
+  address, not per brand, so where one address served both builds (local dev, a shared staging domain) a PCR
+  sync blocked UPD's and its links stayed. The timestamp now carries the brand (`upd:<time>`; an old bare number
+  counts as no sync), and when the last sync was the other brand's, store compounds the new catalogue no longer
+  lists keep their ids but lose their links. A site serving one brand is unaffected.
+- **Shop on desktop:** the page is capped at `max-w-6xl` and centred, and the grid goes 2 → 3 → 4 → 5 columns
+  (cards about 215px wide at 1280px instead of two huge ones).
+- **Shop categories:** the sideways chip row is now a dropdown with product counts, beside the search on wider
+  screens. The store's category names are long (up to 50 characters) and a side scroll hid most of them.
+
+- **Reorder button on phones:** the solid dark button took about a third of the alert's row and stretched to
+  its height, squeezing the message onto two lines. It is now an outlined 44px icon button on phones (its
+  aria-label still names the product) and keeps the word "Reorder" from `sm` up.
+
+### Your usual and one-tap Reorder on Home (November 2026, on `staging`)
+
+From the client's approved Home screen: a **Your usual** card (the last order's products, a stepper on each, "Reorder ·
+$total") whose button opens a **Confirm reorder** sheet (lines, estimated total, Ship to, Arrives, then the button), then
+"Placing your order…" and the order result. Same checkout sheet as the Shop, with a second way in (`variant="reorder"`).
+
+- **No account needed:** the phone remembers the last order's references and quantities (`PlacedOrder.lines`, from the
+  order onward; older saved orders have none, so no card until the next order) and the customer's details
+  (`shop-customer-v1`, never the research-use confirmation). A first order still goes through the details form.
+- **The Shop's cart is never touched** by a reorder: the sheet takes its cart as a prop (`CartSource`; the Shop passes its
+  own, Home passes a local one). Quantities on the card apply to that reorder only.
+- **Arrives** is today plus `shippingDays` (3), shown as "By <date>"; without `shippingDays` the tile shows the payment method.
+- **The research-use confirmation is asked again on every order**, as a checkbox on the confirm sheet. The design has none;
+  both stores' order APIs require it, and it isn't something to tick for the customer. "Forget my saved details" clears the rest.
+- **Left out of the design for now:** the "Free BAC water + earns N pts" chip, the bundle-discount and free-shipping lines, the
+  Apple Pay button and the points animation: none has data behind it (points and credit wait for the stores' accounts; the
+  stores price the order, so the estimate is shelf prices and the sheet says so). Payment is still the store's own page.
+- Also fixed: the Shop's product sheet kept the previous quantity after "Add to cart" (the next product opened at 2).
+- **Checked:** typecheck, lint, 526 tests, i18n parity (742 keys), both production builds (flag off, no mock code). Against the
+  mock store: UPD at 375 (light) and PCR in Spanish at 320 (dark): first order, card appears on Home, stepper, confirm sheet,
+  untick refusal, order, Shop cart untouched, Forget details. No overflow, untranslated text or console errors.
+
+### Every screen against the approved designs (November 2026, on `staging`)
+
+Compared with the client's four boards (Home, Rewards, Refer & earn, Calculator: the artifact's source files and the
+approved screenshots in `docs/design/retention/`, both brands) at the design's 390x844, then at 320, light and dark.
+The artifact itself can't be played in an automated browser (claude.ai puts a bot check in front of it), so the
+comparison is against its source and the screenshots.
+
+- **Home** now matches: no Next dose card (doses live in Track > Today, and the bell lists what is due, as the proposal
+  has it), the points ring card straddling the hero, Your usual with its "Free BAC water + earns N pts" chip, the credit
+  banner, then the calculator shortcut; the hero greets by name. `HeroHeader` gained `overlap` (less padding when nothing
+  straddles the band, which is what Home is without an account). This changes the live Home when it ships: with the store
+  features off it now has no overlapping card at all.
+- **Rewards** (hero with the track, Redeem, Tier perks) and **Refer & earn** (credit card, ladder, invite link, share,
+  activity) are built. **Calculator** gained "Need more BAC water? Add" (finds the store's BAC water, adds it to the
+  Shop's cart). **Reorder** ends in the design's "Order placed" screen (check, number, arrives-by date, Done).
+- **They draw a `StoreAccount`** (`src/lib/store/account.ts`), which nobody supplies yet: the stores have no customer
+  accounts. For real customers every account-dependent piece is simply absent (Rewards and Refer say so). A SAMPLE
+  account with the designs' numbers (940 points, $45 credit, 3 referrals) is there for review builds only:
+  `VITE_STORE_DEMO=true` with the store features on (since replaced by the staging test sign-in, below). It is not in the production bundle (checked).
+- **Known differences from the designs:** the 44px stepper buttons (the design's are 34px; 44 is the touch-target floor);
+  the Rewards locked state is quieter through colour rather than 60% opacity (opacity fails text contrast); the "next
+  rung" on Refer uses the app's soft amber, not the red/orange of the design; the UPD logo in the designs carries a
+  "LIMITLESS POTENTIAL" tagline our logo file doesn't (needs the client's file); the design's "bundle discount",
+  "shipping" and points-animation lines wait on the stores' rules and accounts.
+- **Numbers on screen are the sample's, not the rules'.** The designs' scale (1 point per $1, 50 points = $1, tiers at
+  1,500 and 5,000) differs from the client's later answers and `rules.ts`; which wins is still the client's to confirm.
+
+### Notifications: one shape, grouped and filterable (November 2026, on `staging`)
+
+The bell's panel used to stack five different cards (an outlined enable-notifications card, an amber backup banner, amber
+vial pills with a cart button, a tinted dose-change row, and large red-bordered dose cards) in one long scroll with the
+due and missed doses at the bottom.
+
+- **`NoticeRow`** (`src/components/ui/notice-row.tsx`) is now the one shape: an icon tile coloured by tone (amber `warn`,
+  calm `info`, `due`, red `missed`), an optional status line, a title, a muted line, then a chevron when it opens something,
+  a separate trailing action (Reorder) and room underneath for buttons (Taken / Skipped, Enable). Vial alerts, dose changes
+  and the backup nudge (new `BackupNudge`) use it, so Home, Today and the panel match. Today's and History's big dose cards
+  (`DueCard`) are unchanged.
+- **The panel is a bottom sheet** (like the app's other lists, closes on back) with a summary ("8 things need your
+  attention"), filter chips with counts (All / Doses / Vials / Dose changes / Reminders; shown when there is more than one
+  kind), sections in order of urgency (doses first), and a "Notification settings" link. A filter whose group empties
+  (a dose was just logged) falls back to All; closing resets it.
+- Checked at 390 and 320, light and dark, English and Spanish: no overflow, small targets or contrast problems.
+
+- **Vials are off Home** (November 2026): Home no longer lists vial alerts. They live in Track > Today and on each protocol's
+  vial strip, and in the bell's panel (the badge counts them). Reminders outside the app: low and empty alerts fire a system
+  notification once each time they are newly raised, while the app is open (`notifyVialAlerts`); a vial's discard-by and
+  label-expiry dates are pushed at 09:00 (3 days ahead and on the day) even when the app is closed. A closed-app "running
+  low" push does not exist: it depends on doses being logged, which the server never sees.
+
+## Store connection, ready for sandbox testing on staging (November 2026, on `staging`)
+
+Built so the developer can place test orders on the staging sites; store-side pieces that don't exist yet are stood
+in by a staging-only test account. Decisions were the developer's (plan: rules from the Referral Model; points from
+the client's answer; Bench and Lab only; one balance applied at checkout; payment inside the app where allowed;
+Peptides CR prices in dollars with colones under; test sign-in until the stores have accounts).
+
+**What the specs and the stores' own sites showed (checked, not assumed):**
+- Both specs have a sandbox for **card payments only**. Neither documents a test mode for orders; UPD's says the
+  moment an order is created its emails fire and staff are notified. Whether PCR's sandbox partner key reaches real
+  staff is unknown (asked).
+- UPD's order reply shows no payment link, and none is needed: its spec says to take the card through ChargX with
+  the sandbox keys. UPD's own website places the order (`POST /api/orders`, reply `data.order` + `data.payment.token`)
+  then calls `/api/checkout/card` for a `paymentUrl` (read from its public checkout code). Which of the two the live
+  app should use is a question for UPD; sandbox uses the spec's direct ChargX path.
+- ChargX (docs.chargx.io): `POST /v1/payment-request` with the publishable key returns `checkout_url`; the form takes
+  `external_order_id` and billing details as query parameters, and the webhook carries
+  `data.object.external_order_id`. Webhooks are created in the dashboard only; the secret is shown once. No API for
+  taking a card on our own page, so cards are always typed on ChargX's form.
+- ChargX's form sends no anti-framing header, so it can be shown inside the app. **Peptides CR's `pay-card` page sends
+  `X-Frame-Options: SAMEORIGIN`**, set by PCR's own server, so it opens full-screen unless PCR allows our address or
+  the page forwards to ChargX's form (the server checks where it forwards).
+- **Peptides CR's documented product list (`/api/partner/products`) answers 404, with or without the sandbox key, and
+  its old WooCommerce feed now answers 403** (PCR rebuilt its site on Next.js). So PCR has no product source we may
+  use: its Shop can't take orders, and the live app's PCR catalogue sync (compound list, Reorder links) no longer
+  refreshes either; it keeps what it had and doesn't fail. Asked of PCR.
+- Remote `main` has had the clean `eslint.config.js` since PR #5 (3 November).
+
+**Built:**
+- Rules (`src/lib/store/rules.ts`): $20 per referral (friend's first order at least $100, paid and delivered), +$25 at
+  5, +$75 at 10, Lab at 25 (10% off and free delivery for 12 months), no friend discount, one reward per order;
+  points $50 = 1, worth $1. Tiers: Bench and Lab (`types.ts`). `loyaltyView.ts` works out the screens' numbers.
+- Account (`account.ts`): points, credit, Lab until a date, referrals. A **test sign-in** (`VITE_STORE_TEST_SIGNIN=true`;
+  vite.config.ts forces it off when `CONTEXT=production`, checked in builds) with a sample account whose balance lives
+  on the device so it can be spent. Settings has an account row; Rewards and Refer offer the sign-in when signed out.
+- Home's points card (referrals to Lab around the points), credit banner (next bonus), Rewards (Available to spend /
+  Tier perks), Refer (the model's ladder at 1, 5, 10, 25), Your usual's "Earns N points". The mock-ups' redeem menu,
+  Institute and "Free BAC water" are gone.
+- Checkout: "Use my points and credit" (all or part, credit first then points); sent as a discount under assumed field
+  names (`DISCOUNT_FIELD`: `discount_usd` for PCR, `discountUsd` for UPD) until the stores document theirs; the store's
+  returned total is what's shown. Consent boxes (PCR: WhatsApp offers, posted signed to its customers API only when
+  ticked; UPD: `smsConsent` / `callConsent`), never remembered.
+- UPD: both reply shapes read; both ZIP spellings sent (`postalCode`, `postal_code`) until the first sandbox order shows
+  which is read; per-field error messages; then `startChargxPayment` (total, `external_order_id`, prefilled details,
+  return page); a production payment request is refused while in sandbox; a failure leaves the order standing.
+- In-app payment: `PaymentFrame` shows ChargX's form in a tall sheet; `/pay-return.html` (generated by vite.config.ts,
+  kept out of the service worker's fallback) tells the app paid or cancelled; "Paid" still comes only from the webhook,
+  which now reads `external_order_id` first.
+- Peptides CR shows colones under dollar prices (`altPrice` from the partner list's `priceCrc`).
+- Low-vial alerts add the product to the cart when the store takes orders in the app.
+- Privacy text rewritten for orders, payment, details kept on the device and store accounts; `LEGAL_VERSION` 5 (PCR)
+  and 6 (UPD), so everyone re-accepts once. Needs the client's lawyer.
+- Local mock mode serves a pretend ChargX form and, when a store's real list fails, sample products.
+
+**Checked:** typecheck, lint, 552 tests, i18n parity (865 keys), production builds (no test account or mock code with
+`CONTEXT=production`). In a browser against the mock store: UPD at 390 (light) through test sign-in, Rewards, Refer,
+order with the balance applied, pay inside the app, "Paid"; PCR in Spanish at 320 (dark) through consent, balance,
+order, full-screen payment link; low-vial add to cart on both. No overflow, contrast problems, untranslated text or
+console errors. Tests need `VITE_BRAND=upd` when a local `.env` sets `pcr`.
+
+**To test on staging:** the staging URLs, the settings in `.env.example` scoped to branch deploys, our webhook on the
+sandbox ChargX store (UPD now; PCR's sandbox store when the client provides it), and for PCR a working product list.
+The first real sandbox order settles the UPD reply shape and ZIP spelling, and whether UPD's own webhook marks a
+sandbox-paid order paid.
+
+**Staging is a branch deploy (18 November 2026).** A separate Netlify project building `staging` (`updstaging`) is
+that project's production, so Netlify builds it with `CONTEXT=production` and the test sign-in is switched off there
+("coming soon"). Staging is a **branch deploy of `staging` on each live project** (`staging--<project>.netlify.app`,
+`CONTEXT=branch-deploy`), with the store settings set for the Branch deploys context only. No code checks which
+build it is beyond the existing `CONTEXT` rule. Netlify Blobs (`order-payments`, `push-schedules`) are per project,
+so staging shares them with the live site; harmless for testing.
+
+**Rewards from a purchase, on the test account.** When `useOrderPaid` first hears an order is paid, the test account
+earns `pointsForSpend` of the amount paid (the store's total, after any balance applied: our reading of "$50 spent"),
+once per order number (`earnForPaidOrder`; the numbers are kept with the account). "Order placed" shows "You earned N
+points". Refer has staging-only test tools (+1 / +5 friends: `simulateReferrals` → `withReferrals`, $20 each, the 5
+and 10 bonuses, Lab for 12 months at 25). The test account now keeps referrals, activity and the Lab date on the
+device (`store-test-account-v2`); signing out and in resets it to the sample. Lab's 10% off and free delivery are
+not applied at checkout: the store does that; the app only shows the tier. Checked in a browser against the mock
+store (390 light, 320 dark): sign in → order → pay in the app → Paid + 1 point → reload doesn't count it twice →
+Rewards 19 points → +5 friends $185 credit → 25 friends Lab until 18/11/2027 on Home and Rewards.
+
+**Late payments show as Paid (18 November 2026).** On staging, an order placed before a long detour and paid later
+stayed on "waiting for payment" although the webhook had recorded it (`/api/order-status` answered `{"paid":true}`):
+`useOrderPaid` stopped asking 30 minutes after the order was placed. Now (developer's choice) it still polls every 5 s
+for those 30 minutes, and also asks once each time the app opens or comes back, for an unpaid card order up to 7
+days old: `paidCheck` decides, `checkLastOrderPaid` runs from App, and `markPaid` saves "paid" only onto the order
+still kept on the phone (never a newer one) and earns the test account its points once. Checked against the mock
+store: an order backdated 2 hours, paid in its own tab, shows Paid and +1 point on reopening Home. Also learned on
+staging: WiPay (ChargX's card step) refused to load behind a VPN (it answered with its home page, which can't be
+framed); turning the VPN off fixed it. Nothing in our request was involved.
+
+## UPD sign-in, promo code and the points proposal (18 November 2026, on `staging`)
+
+UPD's lead developer answered our questions (18 November): use their Supabase sign-in (project address and public
+key given to the developer); he'll build `GET /api/customer/rewards` and the `redeem` object on `POST /api/orders` with
+our names and shapes; referral codes today belong only to affiliates and sales agents (customer referral credit is
+part of what he's building; the friend keeps whatever the code gives); order statuses are pending, paid, processing,
+shipped, delivered, completed, cancelled, refunded ("delivered" means delivered); no test copy, test customers once
+the endpoint exists; **live card payments go through `/api/checkout/card`** like the website; send `promoCode`,
+`shippingProtection` and attribution like the website. The developer chose to build the three items below.
+
+**Sign in with a UPD account** (`src/lib/store/session.ts`, `src/components/shop/StoreSignIn.tsx`):
+- Supabase's official client (`@supabase/supabase-js` 2.118.0, pinned exactly; its new dependencies come from
+  Supabase's own repositories and none runs an install script), loaded only on sign-in or when a session is kept on
+  the phone. Email and password; "Forgot password?" and "Create an account" open UPD's `/my-account`.
+- Settings: `VITE_UPD_SUPABASE_URL` and `VITE_UPD_SUPABASE_ANON_KEY` (build time; Netlify, Branch deploys context;
+  never committed). Without both, the build has no real sign-in.
+- Settings shows the customer (name or email) and signs out on this phone only. Rewards and Refer, signed in, say
+  rewards are coming until UPD serves them; signed out, they offer "Sign in" and, on staging, the test account.
+  One account at a time: signing in with UPD signs the test account out.
+- Checkout fills the email from the account, says "Ordering as …", and sends the customer's access token; our
+  `/api/orders` passes it to UPD as `Authorization: Bearer` (token-shaped only, UPD only, never logged), so the
+  order is linked to the account as the website's are.
+
+**Order extras (UPD):** `promoCode` (a box in checkout, UPD only; 2–40 letters, digits, `-`, `_`; UPD checks it and
+its refusal message is shown), `shippingProtection: false` (the app doesn't offer it; UPD shows it only when its admin
+sets a price), and `firstTouch` / `lastTouch` = `{ source: 'app', medium: 'app', landing: '/app', at }` in the
+website's attribution shape. UPD's admin has no "app" channel yet: suggest one to their developer. The mock store
+refuses the code `BAD` and takes $9 off any other.
+
+**Rules switched to the marketing proposal** (`rules.ts`): 1 point per $1; 100 points = $3 (3¢ each); points spendable
+once there are 250; fixed rewards (free delivery 300, Reconstitution Solution vial 400: **placeholder prices**, shown
+but not yet choosable at checkout); tiers on the last 12 months' spend: Bench, Lab at $1,500 or 25 referrals (5% off
++ free delivery; a referral Lab lasts 12 months from the 25th), Institute at $5,000 (10% off, free delivery, 1.5×
+points, early restock access). Tier discounts stack on the store's volume discounts, which the store applies. The
+referral credit is still the Referral Model's ($20, +$25 at 5, +$75 at 10). The test account now also keeps its
+12-month spend (sample: 900 points, $900, so one order of $600 reaches Lab) under `store-test-account-v3`; an old
+v2 balance starts over. It earns on payment (the developer's call: "credit on payment for now"); UPD will earn on
+"delivered". Home's ring fills towards the next tier (spend, or referrals for Lab, whichever is further);
+Rewards shows the Bench → Lab → Institute track, the fixed rewards and three tier cards.
+
+**Also fixed:** the checkout's checkbox rows could be squeezed shorter than their text in the scrolling sheet on
+narrow phones (`min-h-11` replaced the flex minimum); they no longer shrink.
+
+**Checked:** typecheck, lint, 584 tests (`VITE_BRAND=upd`). In a browser against the mock store, with a made-up
+Supabase address (the form never submitted; no request reached it): 390 light and 320 dark through the signed-out
+Rewards, the sign-in sheet, the test account's new numbers on Rewards, Tier perks and Home, a malformed promo code,
+`BAD` refused with the store's message, a good code taking $9 off; and with a made-up session on the device: "rewards
+are coming", Settings' account row, the email filled in, "Ordering as …", and the order reaching the server signed in.
+No overflow, contrast problems or unexpected console errors. **Not yet checked: a real sign-in**, which needs UPD's
+address and key in the settings.
+
+**Live payments, not built yet:** live mode will call UPD's `/api/checkout/card` with `{ orderNumber, token: the
+order reply's data.payment.token, method: 'card' }` and use its `data.paymentUrl` (read from UPD's checkout code).
+Staging keeps the ChargX sandbox path: UPD's endpoint charges real cards. To ask UPD then: whether that link may be
+shown inside the app, and how the app learns a live order was paid.
+
+## UPD's real rewards connected (20 November 2026, on `staging`)
+
+UPD's developer shipped the rewards side (19 November): `GET /api/customer/rewards` (Bearer token) with `enabled`,
+`points` (balance and dollar value), `storeCreditUsd`, `tier`, `referral`, `rewards`, `rules` and `history`;
+"don't hard-code any numbers ... always read them from rules"; every app order sends `"channel": "app"` and the
+token when signed in; rewards apply only to app orders under the signed-in email; a 401 means refresh the session
+and retry; `redeem: { points, creditUsd, rewards }` (UPD checks the balance, applies tier discounts, uses only what
+the order needs, returns the breakdown in `order.rewards`, gives it back on cancel or refund); earning on delivery;
+referral credit only on app orders, with `ref` sent; card payments through `/api/checkout/card`. The developer chose:
+switches for spending, the email locked when signed in, the test account kept for now, and the ChargX sandbox kept
+on staging until UPD says whether its card route has one.
+
+**Reading rewards** (`netlify/lib/rewards.ts`, `src/lib/store/storeRewards.ts`): UPD's server sends no CORS
+permission (checked: its preflight answers 204 without `Access-Control-Allow-Origin`), so the app asks our
+`/api/rewards`, which passes the token to UPD and the answer back (401 passed on; never logs the token; logs the
+answer's field NAMES once). Read on open, on return (at most every 30 s), on sign-in and after an order; a 401 is
+refreshed once (`refreshStoreSession`) and asked again, then "sign in again". **The field names are our reading of
+the developer's description** (his words first, a few likely spellings inside); when the core rules or the balance
+are missing, the screens say rewards couldn't be loaded instead of using numbers of our own. Confirm against the
+first real answer (Netlify function log `rewards: upd answer fields: …`) or a sample from UPD.
+
+**No numbers in the code:** `StoreAccount` (account.ts) now carries the store's tier status, fixed rewards, history
+and rules; `rules.ts` holds the shape and functions that take rules; `loyaltyView.ts` reads everything off the
+account. The staging test account uses `TEST_RULES` (the placeholders). Tier names: ours for known ids, else the
+store's name, else the id. `enabled: false` hides the Home cards, Rewards, Refer, spending and point estimates.
+
+**Orders** (`netlify/lib/checkout.ts`): UPD orders send `channel: 'app'`; `ref` (from a `?ref=` link: kept 30 days
+on the phone, `src/lib/store/referral.ts`, as UPD's website does); `redeem` (validated, only with a token; a
+redeem without one is refused before reaching UPD); UPD's 401 comes back as `unauthorized` (no order made) and the
+app refreshes and sends once more; `order.rewards` is read into the totals ("Includes 900 points, $25 credit, Free
+delivery"; names read loosely and logged once). `UPD_CARD_PAYMENT=store` starts card payments through UPD's
+`/api/checkout/card` (`{ orderNumber, token: payment.token, method: 'card' }` → `data.paymentUrl`, checked
+against the store's and ChargX's hosts); unset (the default), staging keeps the ChargX sandbox.
+
+**Checkout:** signed in, the email is the account's and can't be edited; "Use my credit" and "Use my points"
+switches and a box per fixed reward the points can pay for (`src/lib/store/spend.ts`); a real account sends what's
+available and UPD uses what's needed, the test account a discount estimate as before. "Order placed" says what the
+order should earn once delivered (store accounts) or what it earned (test account). Rewards shows the store's
+recent changes; Refer shows the store's share link and activity, and hides the test tools for real accounts.
+
+**Referral links:** the app is an installable web app at `https://app.usapeptidedepot.com` (scope `/`), so the
+link to give UPD is `https://app.usapeptidedepot.com/?ref=CODE`: it opens the app (or its site in the browser), and
+the code goes with the friend's orders. On iPhone a home-screen web app has its own storage, so a code saved while
+browsing isn't seen by an app installed afterwards (inference from how iOS separates them; not tested).
+
+**Checked:** typecheck, lint, 603 tests (`VITE_BRAND=upd`). Against the mock store (a made-up session on the device;
+the mock answers `/api/rewards` with `src/lib/store/rewardsSample.ts`): opened from `/?ref=friend42` (kept, address
+tidied); Home, Rewards (balance, fixed rewards, recent changes, three tiers) and Refer from the store's data; checkout
+with the email locked, credit + points + free delivery; the order sent with the token, `ref` and `redeem`; the totals
+show what was applied; the test account's walkthrough unchanged. 390 light and 320 dark, no overflow, contrast
+problems or console errors. **Not yet checked against UPD itself:** a real sign-in and real rewards answer (needs the
+Supabase settings on staging), the `enabled: false` and 401 paths in a browser (unit-tested only).
+
+## In-app sign-up and reset with Turnstile; signed-in orders only (20 November 2026, on `staging`)
+
+UPD's developer (20 November): Cloudflare Turnstile now guards sign-up and password reset; the app may do both with
+UPD's site key (action `signup` / `recover`, token sent as `turnstileToken`, one token per try) to
+`/api/customer/auth/register` `{ email, password, fullName, phone, marketingOptIn, turnstileToken }` and `/recover`
+`{ email, turnstileToken }`; after sign-up the customer confirms by email, then signs in. App orders: signed-in
+customers only, with `channel: "app"` and the token; guest orders (and the newsletter, popup, restock and contact
+forms) are blocked from the app. `app.usapeptidedepot.com` may call these from the browser. The developer chose to
+build sign-up and reset in the app (reversing the earlier "on the website" choice).
+
+**Checked first:** Cloudflare's docs (hostname management, testing, client rendering, server validation): a site
+key works only on the hostnames listed for it (and their subdomains), so `staging--udpapp.netlify.app` must be added
+by UPD; localhost needs Cloudflare's test keys (`1x00000000000000000000AA` always passes), whose dummy token UPD's
+real secret rejects; tokens last 300 s and validate once. UPD's CORS allows `https://app.usapeptidedepot.com` only
+(preflight from the staging address has no `Access-Control-Allow-Origin`), so on staging the two forms fail until
+UPD allows that address too. UPD's API still answers our server normally (no bot challenge), so orders and rewards
+keep going through our functions.
+
+**Built:** `src/lib/store/accountForms.ts` (the website's checks: full name, valid email, password of 12+ typed twice,
+the 21+/research confirmation, optional phone and "Email me product and research updates"; UPD's message shown on
+refusal), `src/components/shop/Turnstile.tsx` (explicit rendering, script loaded on first use, theme follows the
+app, compact under 300 px, reset after every try), and sign-in / create account / reset as three modes of the same
+sheet (`StoreAccountForms`). Without `VITE_UPD_TURNSTILE_SITE_KEY` the app keeps the website links. Checkout (UPD)
+asks the customer to sign in, or create an account, inside the sheet before the details; our `/api/orders` refuses a
+UPD order without a token (401) so it never reaches UPD. The staging test account can no longer place orders (UPD
+needs a real sign-in); it still shows the rewards screens.
+
+**Checked:** typecheck, lint, 607 tests. In a browser with Cloudflare's test key and UPD's two endpoints answered
+inside the page (nothing sent to UPD): checkout asks to sign in; create an account (short password caught and
+focused; the widget's token; the request body as UPD specified; "check your email"); reset (request body; the
+neutral answer); the widget fits at 320 px dark and 390 px light; the signed-in checkout unchanged. **Not checked
+against UPD:** real sign-up/reset (needs UPD to list the staging address for both its Turnstile key and CORS, or the
+live app address).
+
+## UPD's exact field names (20 November 2026, on `staging`)
+
+UPD's developer sent sample replies with the exact field names (made-up values). The readers now take those names
+only, instead of our guesses. `src/lib/store/rewardsSample.ts` is his rewards sample word for word. Our guesses
+would have lost several fields: the tier discount (`extraDiscountPercent`), what's left to the next tier
+(`spendNeededUsd`, `referralsNeeded`), history amounts (`kind` + `amount`) and the referral rules
+(`referralCreditUsd`, `referralBonuses`).
+
+**Rewards** (`GET /api/customer/rewards`):
+- The reply is wrapped in `data`.
+- `configured: false` → "Rewards are coming soon"; `enabled: false` hides earning and spending, as before.
+- `tier`: `key`, `name`, `earnedBy`, `until`, `spend12MonthsUsd`, `referrals12Months`, `benefits`, and `next`
+  (`key`, `name`, `spendNeededUsd`, `referralsNeeded`; `next` is null at the top).
+- `rewards[]`: `available: false` shows "Not available right now", and the checkout box can't be ticked.
+- `history[]`: `kind` (points/credit), `amount` (negative when spent), `reason` (7 codes, each with its own title),
+  `note` (shown after the date).
+- `rules`:
+  - `minimumRedeemPoints`, `referralCreditUsd`, `referralBonuses`, `tierWindowMonths`;
+  - `countsFrom`, shown as "Counting started on …";
+  - `tiers[]`: `key`, `name`, `spendUsd`, `referrals`, `extraDiscountPercent`, `freeDelivery`, `pointsMultiplier`,
+    `earlyRestockAccess`. A tier with `referrals` (Lab at 25) becomes the referral ladder's last rung.
+- No minimum first order is sent, so that line isn't shown.
+
+**Orders** (`POST /api/orders`):
+- `order.rewards` = `{ tierDiscount, freeDeliveryBy ("tier" | "points" | null), rewards, rewardPoints, points,
+  pointsValue, creditUsd }`. "Free delivery with your tier" is shown when the tier made delivery free.
+- `discountTotal` includes the tier discount, points and credit.
+- When nothing is left to pay, UPD leaves `payment` out. A 0 total is then real, and "Order placed" says "Nothing to
+  pay: your rewards covered this order"; no payment is started.
+- Errors (no order is created for any of them):
+  - 401 `{ error: "<sentence>" }`: refresh and retry, as before;
+  - 400 `{ error: "bad_request", message, fields: { redeem: "Not enough points for that." } }`;
+  - 403 `bot_check`;
+  - 429 `rate_limited`.
+
+  The customer now sees the field's message, then `message`; an `error` code like "bad_request" is never shown.
+  Before, "bad_request" itself would have been shown.
+
+**Card route:** UPD says `/api/checkout/card` is for the live app only and charges real cards (reply `{ data: {
+paymentUrl, orderNumber, mode: "live" } }`, token good for 30 minutes). This code has no live mode, so a link not
+marked `mode: "sandbox"` is never handed to the customer, even with `UPD_CARD_PAYMENT=store`. Staging keeps the
+ChargX sandbox.
+
+**Checked:**
+- Typecheck, lint, 611 tests (`VITE_BRAND=upd`), which include his order sample, the nothing-to-pay case, the error
+  messages and the live-card refusal.
+- Locale keys match in en and es-CR.
+- The mock store answers in his shapes, including "Not enough points" (400) and an order with no `payment` when fully
+  covered.
+
+**Not checked:**
+- The new history lines and "coming soon" in a browser.
+- Against UPD itself.
+
+## Production vs staging from Netlify's deploy context, not switches (20 November 2026, on `staging`)
+
+Four variables used to answer "is this production or staging?" one switch at a time: `STORE_CHECKOUT`,
+`UPD_LIVE_ORDERS_OK`, `UPD_CARD_PAYMENT` and `VITE_STORE_TEST_SIGNIN`. They are gone; the code now reads Netlify's
+own deploy context (`src/lib/environment.ts`), so there is nothing to set and a production deploy can't claim to be
+staging. The build reads it as `CONTEXT` (`vite.config.ts`, given to the app as `VITE_APP_ENV`); functions read it as
+`context.deploy.context`, because Netlify doesn't give `CONTEXT` to functions at runtime. Earlier sections that
+mention the four variables describe how it worked before this.
+
+| Netlify context | Environment | Orders | Test account | UPD card payment |
+|---|---|---|---|---|
+| `production` | production | refused (no live mode in the code yet) | off | UPD's `/api/checkout/card`, once live mode exists |
+| `branch-deploy` | staging | sandbox credentials only | on | ChargX sandbox |
+| `deploy-preview` | preview | refused, so a PR preview can't send orders to staff | on | — |
+| none / `dev` | development | the local mock store only | on | pretend form |
+
+- **Credentials keep one name everywhere** (`PCR_PARTNER_KEY`, `PCR_SIGNING_SECRET`, `CHARGX_PUBLISHABLE_KEY`, …),
+  with a value per deploy context in Netlify: sandbox values under Branch deploys, nothing under Production until live
+  mode. Outside production a PCR key must still be `pk_sandbox_…`.
+- **`VITE_STORE_ENABLED` stays**: showing the Shop is a business decision, not an environment.
+- **UPD's card route** (real cards) is the production route only; a link whose `mode` doesn't match the environment
+  (`live` in production, `sandbox` elsewhere) is never handed on.
+- **In Netlify:** delete the four variables (they're ignored now, so order doesn't matter), and keep the keys' values
+  under Branch deploys only.
+
+**Checked:** typecheck, lint, tests (`VITE_BRAND=upd`), including each environment's rules and that the old switches
+change nothing. **Not checked:** a deploy; Netlify's docs don't say what `context.deploy.context` is under
+`netlify dev` (this project's local mock doesn't use it).
+
+## Peptides CR's product list (22 November 2026, on `staging`)
+
+PCR's old WooCommerce feed now answers 308 (the site was rebuilt), so both PCR apps showed "Store unavailable",
+including the live one (`app.peptidescostarica.net`). PCR's developer added
+`https://peptidescostarica.net/api/products/` in UPD's format, plus `sizes: [{ size: "10 mg", price, in_stock }]`
+(one product, every size on the same `/product/<slug>/` page).
+
+- `fromPcrProduct` turns each size into one product named the way PCR's own site names it ("GLPTZ 10 mg", slug
+  `glptz-10-mg`), since the app expects one product per vial size. A size marked `in_stock: false` is out of stock.
+- Prices are **US dollars**: the site shows the same prices in colones at one steady rate (₡68,839 for $155, ₡82,162
+  for $185). No colones are shown beside them, since the list gives no rate.
+- `stock_count` is for the whole product, so it's kept only for a one-size product.
+- **Browse only:** no `orderRef`, so no cart, even on staging. PCR's sign-up, sign-in and orders for the app aren't
+  open yet; its developer will send the details.
+- The old WooCommerce reader is removed. The partner API path (with a key) is unchanged and falls back to this list.
+- Checked against the live list on 22 November: 55 products → 92 sizes, all priced, 77 in stock.
+
+**For the client:** PCR's names changed (GLPTZ, GLP3R, "GLP-1 (RT) Pen", "Tirzepatide – USA Manufactured", KLOW,
+GLOW…). Unlisted names become their own store compounds, which is safe. The existing alias `glp-1` → Retatrutide
+(`src/content/storeAliases.ts`) dates from the old store; confirm it still holds now that GLP3R is listed too. Old
+store compounds that dropped out of the list stay, unlisted, so saved protocols keep working.
+
+## One Turnstile variable for both brands (22 November 2026, on `staging`)
+
+`VITE_UPD_TURNSTILE_SITE_KEY` is now `VITE_TURNSTILE_SITE_KEY`. Each brand's Netlify site holds its own store's key
+(UPD's on the UPD site, PCR's on the PCR site). PCR's key does nothing until PCR's in-app sign-in exists (`STORE_SIGN_IN`
+is UPD-only today). Earlier sections that mention the old name describe how it was before. The Supabase variables are
+still `VITE_UPD_SUPABASE_*`.
+
 ## Going live: Phase 2 and the retention redesign (October 2026, `release/phase-2-redesign`)
 
 Everything on `staging` up to the Part A look and dark mode, without Part B (no Shop, cart, checkout or order
@@ -2527,3 +3063,127 @@ store's site).
 **Rolling back is not a plain redeploy of the old build.** Saved data moves to schema version 30, which the
 old app cannot open, so anyone who has already opened the new version would see it fail. Fix forward, or ask
 for a plan before rolling back.
+
+## Live UPD orders in production (27 November 2026, on `staging`)
+
+The user asked for live orders in this release, without testing with real money. Production (`main`) now takes
+UPD orders: `ordersAllowed` is true everywhere but PR previews. `checkoutSettings` gives UPD `cardRoute: 'store'`
+in production: the order goes to UPD's `POST /api/orders` with the customer's token, then UPD's own
+`/api/checkout/card` (real cards, `mode: "live"`; any other mode is refused). Production ignores
+`CHARGX_PUBLISHABLE_KEY`. Peptides CR stays refused in production ("not open yet") until its developer opens app
+orders and sign-in. Staging is unchanged (sandbox ChargX, sandbox PCR key).
+
+**Paid status.** UPD's live payments run on UPD's live ChargX store, so the user adds our webhook there
+(`https://app.usapeptidedepot.com/api/chargx-webhook`, `payment.succeeded`) and puts its secret in
+`CHARGX_WEBHOOK_SECRET` under Production. The handler finds the `USP-…` number (`external_order_id` first, then by
+shape). Not yet seen: whether UPD's live payment requests carry it. If the first live order stays "Waiting for
+payment", the function log line `payment.succeeded without a USP- order number; fields: …` shows where it is. The
+live store also reports website payments; they're recorded and never asked about. After paying, the form returns
+to wherever UPD's route sends it (not our `/pay-return.html`), so the payment sheet doesn't close by itself; the
+customer closes it and the status follows the webhook.
+
+**Checked:** typecheck, lint, 612 tests, including the production path: order → UPD card route, never the ChargX
+sandbox, and a sandbox-mode link refused. Not checked end to end: a real live payment (no real-money tests, by
+the user's choice). The first real customer order is the first live run, so watch the function log then. No
+schema change since `main`, so rolling back is a plain redeploy.
+
+## Peptides CR: sign-in, rewards, invites and orders (27 November 2026, on `staging`)
+
+PCR's developer opened the same API shapes as UPD's, at `https://catalog.peptidescostarica.net`, with PCR's own
+Supabase project (UPD accounts don't exist there). Both brands now share one code path:
+
+- **Sign-in** (`session.ts`): `STORE_SIGN_IN` is no longer UPD-only. The variables are now `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY` on both sites (were `VITE_UPD_SUPABASE_*`). The session key stays `upd-store-auth` on
+  UPD, so signed-in UPD customers stay signed in.
+- **Sign-up and reset** (`accountForms.ts`): to `BRAND.store.apiUrl` (new; PCR's is the catalog host). PCR's body
+  adds `lang` and has no marketing opt-in (the box is hidden on PCR); its reply is `{ ok, sent, message }`.
+- **Rewards** (`netlify/lib/rewards.ts`): PCR's `/api/customer/rewards`; the reader takes the fields bare or in
+  `data`. PCR's points buy only `free_delivery` for now (the list comes from the answer).
+- **Invites** (`referral.ts`): PCR's links are `?invite=CODE` (PCR uses `ref` for ad tracking); sent as `referralCode`.
+- **Orders** (`netlify/lib/pcrOrders.ts`): `POST /api/orders/create` with the Bearer token: a `dryRun` quote, then
+  the order with the quote's `pricing` totals (one retry on 409 price_changed). Our order number `APP-` + 16.
+  Items carry name and shelf price read on the server from PCR's product list, never from the app. New: ID number
+  (cédula/DIMEX/passport, the courier needs it), SINPE and bank transfer (PCR's pay-bank page), card (pay-card
+  page). The old partner API (keys, signed orders, CRM consent post, partner products) is gone.
+- **Paid status**: the app waits for a payment only when the server says `paymentTracked` (a card, on a site with
+  `CHARGX_WEBHOOK_SECRET`). Otherwise the order shows "Placed" and the store emails; no endless "Waiting".
+
+**Items and price changes** (PCR's developer, 1 December 2026): the quote answers with PCR's exact names ("GLPTZ
+10mg", ours is "GLPTZ 10 mg") and lists a free BAC water gift. The real order sends only the customer's products
+with PCR's names; PCR adds the gift itself and ignores one sent. 409 `price_changed` means PCR's exchange rate
+refreshed (about hourly) between quote and order: the app quotes again and places with the new totals, once.
+The 500s on 29–30 November were PCR's bug (the order's `lang` field broke their save), fixed on their side.
+
+**PCR has no sandbox.** An order placed from staging is real and its pay pages take real money. PCR's lead
+developer (29 November 2026): `"dryRun": true` in the `orders/create` body returns the full quote (totals,
+points, credit) and saves nothing. Real test orders are allowed with "Test" as the name, left unpaid; PCR cancels
+them on request.
+
+**No customer cancel.** PCR has no cancel for customers yet. To cancel, send the order number to PCR's developer;
+they cancel it on their side. Points and credit spent on it come back on the next rewards load
+(`GET /api/customer/rewards`), and points earned on it are taken back. The app has no Cancel button.
+
+**Not done:** "if `enabled` is false, still show the balance" (PCR's ask). The app still shows "Rewards are
+paused" then, as for UPD. **Checked:** typecheck, lint, 618 tests for UPD, 617 of 618 for PCR (the old
+`brands.test` appName failure), both brands build. Not clicked through in a browser against PCR (needs a PCR
+sign-in, which only the user has).
+
+## Orders view in the Shop; the test account removed (27 November 2026, on `staging`)
+
+**Orders.** The Shop tab has a Products | Orders switch. Orders lists the customer's past orders, newest first:
+- **Peptides CR:** read straight from PCR's Supabase with the customer's session, as its developer said (no
+  endpoint; same as PCR's account page): `from('orders').select('id,order_number,created_at,status,tracking_number,
+  items,total_usd,total_crc,currency,payment_method,shipping_address')`, newest first, 50 at most. RLS returns only
+  that customer's orders; app orders sent with the token are linked automatically, website orders are there too.
+  `items`' shape wasn't given: read as `{ product | name, qty | quantity, price }` (`src/lib/shop/storeOrders.ts`).
+  A store order opens its lines, total, tracking number, payment method and address.
+- **UPD:** the same query on UPD's Supabase (the user: "UPD should be the exact same as PCR"). `/api/customer/orders`
+  is 404 at both stores; a first try at a server endpoint guessing one was removed. On UPD staging that query was
+  refused: `column orders.items does not exist` (42703). UPD's lines are in `order_items`, so UPD now asks for
+  `*, order_items(*)` (then `*` alone if the join is refused), which can't fail on a column name; the total is read
+  from `total_usd` or `total`, an item's name also from `product_name`. UPD's column names are still unconfirmed.
+- Otherwise (signed out, or the read fails), the orders placed in the app on that phone (`loadOrderHistory`, `shop-orders-v1`, up to 30; the old
+  last order is included). A phone order opens the same "Order placed" sheet (pay, status); a store order opens its
+  lines and total. "Paid" now updates the list as well as the last order (`markOrderPaid`).
+
+**Test account removed.** Both stores have test customers on their own accounts, so the app's own test account went:
+`TEST_SIGN_IN`, the sample balance on the phone, points earned on "paid", Refer's +1/+5 friends tools, and the
+`discountUsd` field it sent with orders (server and client). `StoreAccount` no longer has `source`. The sample rules
+and account live on as test fixtures only (`src/lib/store/testFixtures.ts`). Sign-in buttons now show only the
+store's sign-in; a build without the store's Supabase settings shows "sign-in coming". Old `store-test-account-v3`
+data left on phones is inert.
+
+**Checked:** typecheck, lint, 611 tests for UPD, 610 of 611 for PCR (the old `brands.test` failure), both brands
+build with no test-account code in the bundle. Not clicked through in a browser.
+
+## Peptides CR sign-in sends a Turnstile token (28 November 2026, on `staging`)
+
+PCR's developer: PCR's Supabase has captcha on for sign-in, so a sign-in without a token is refused
+(`captcha_failed`; the app showed it as "email and password don't match"). PCR's sign-in form now shows the Turnstile
+check (same site key as sign-up/reset, `VITE_TURNSTILE_SITE_KEY`, action `login`) and sends
+`signInWithPassword({ email, password, options: { captchaToken } })`; a failed try resets the check (one token per
+try). `captcha_failed` now has its own message. Per store: `BRAND.store.captchaOnSignIn` (PCR true, UPD false: UPD's
+sign-in is unchanged). The Turnstile widget logs Cloudflare's error code to the console (`turnstile: error <code>`).
+
+## Pay now on pending orders (1 December 2026, on `staging`)
+
+A store order still `pending` that was placed from this phone shows "Waiting for payment" in the Orders list, and
+its details offer Pay now with the payment link the store gave when the order was placed (ChargX's form inside the
+app when there is one, else the store's page). Orders placed on the website or another phone have no link here.
+After the payment form says it went through, the sheet says so instead of offering Pay now again.
+
+**Stale links:** UPD's live card token lasts 30 minutes (its developer), so on UPD production the link isn't
+offered after that and the customer is told to contact the store (`paymentLinkFresh`). The ChargX sandbox form has
+no stated lifetime. UPD has no way to get a fresh link yet (asked).
+
+**Peptides CR: a fresh link each time** (its developer, 2 December 2026). PCR's links run out (card 30 minutes,
+SINPE or bank 7 days) and it asked that they aren't kept, so the phone saves PCR orders without the link. Whenever
+an unpaid PCR order is opened (its details in Orders, or the "Order placed" sheet later), the app asks
+`/api/orders/pay` (our function, `netlify/lib/pcrPay.ts`), which posts `{ orderNumber, lang }` with the customer's
+token to PCR's `POST /api/orders/pay` and passes `paymentUrl` on exactly. Refusals come with PCR's `errorCode` and
+its own message, shown as it is; `already_paid` shows nothing. Any of the customer's PCR orders that isn't settled
+(paid, processing, shipped, delivered, completed, cancelled, refunded) or a WhatsApp order asks, website orders
+too. **Not confirmed:** the layout of PCR's two-language message (section 4 of its doc isn't in the repo); it's read
+as `message` (string or `{ es, en }`), `message_es`/`message_en` or `messageEs`/`messageEn`.
+
+**Not checked in a browser** (needs a store sign-in with a pending order). Typecheck, lint and tests pass.

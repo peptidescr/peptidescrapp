@@ -1,0 +1,370 @@
+/**
+ * Peptides CR app orders, as its developer documented them (27 November 2026): POST
+ * https://catalog.peptidescostarica.net/api/orders/create with the signed-in customer's Supabase token
+ * (`channel: "app"` without one is refused, 401 sign_in_required).
+ *
+ *   1. A quote: the order with `dryRun: true`. Nothing is saved. It answers `{ totalUsd, totalCrc, shippingUsd,
+ *      shippingCrc, exchangeRate, pricing, rewards }`: totalUsd/totalCrc are what the customer pays after the tier
+ *      discount, free delivery, credit and points; `pricing.totalUsd/totalCrc` is the price before rewards.
+ *   2. The order: the same body without dryRun, with `order.total_usd/total_crc` set to the quote's `pricing`
+ *      totals. PCR checks them against the shelf price and applies the rewards itself. 409 price_changed means PCR's
+ *      exchange rate refreshed in between (about hourly): a fresh quote, then the order with its totals (done once).
+ *
+ * The reply has `orderNumber`, `totalUsd`, `totalCrc`, `rewards`, and `paymentToken` (card: PCR's pay-card page)
+ * or `bankPaymentToken` (SINPE or bank transfer: its pay-bank page). Errors: 400 with `fields`, 401, 403
+ * bot_check, 429 rate_limited, 400 redeem_wrong_email, 409 redeem_refused (a message to show), 409
+ * redeem_changed (the balance moved between quote and order).
+ *
+ * PCR has no test mode for orders: one placed from staging is a real order its staff see, and its pay pages take
+ * real money. The quote is the safe test.
+ *
+ * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
+ * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order sends only
+ * the customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
+ * line; PCR's server adds that to the order itself and ignores one sent (its developer, 1 December 2026).
+ */
+import { randomUUID } from 'node:crypto'
+import { fetchPcrProducts, type FetchLike, type StoreProduct } from './catalogue.ts'
+import type { CheckoutRequest, OrderTotals, Redeem } from './checkout.ts'
+import { readRewardsApplied } from './checkout.ts'
+
+export const PCR_API = 'https://catalog.peptidescostarica.net'
+const ORDERS_URL = `${PCR_API}/api/orders/create`
+/** The research-use statement the customer ticks, as PCR names its version. */
+export const RESEARCH_ACK_VERSION = '2026-09-research-only'
+const QUOTE_TIMEOUT_MS = 8_000
+const ORDER_TIMEOUT_MS = 12_000
+const PAY_TOKEN = /^[A-Za-z0-9._~-]{8,500}$/
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function money(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100_000_000 ? value : undefined
+}
+
+/** PCR's answers may come bare or as `{ data: {...} }`. */
+function payload(body: unknown): Record<string, unknown> {
+  if (!isRecord(body)) return {}
+  return isRecord(body.data) ? body.data : body
+}
+
+/** Spaces and case don't count: "GLPTZ 10 mg" and "GLPTZ 10mg" are the same product. */
+function squash(name: string): string {
+  return name.toLowerCase().replace(/\s+/g, '')
+}
+
+/**
+ * Our items with PCR's exact product names, from the quote's `pricing.items` (PCR matches names loosely when quoting
+ * but saves an order by its exact name). An item PCR didn't name back keeps ours; items PCR added itself (a free
+ * gift) aren't copied, since PCR adds them to the order again.
+ */
+export function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
+  const named = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
+  const exact = new Map<string, string>()
+  for (const item of named) {
+    if (isRecord(item) && typeof item.product === 'string' && item.product.trim() && item.product.length <= 200) {
+      if (!exact.has(squash(item.product))) exact.set(squash(item.product), item.product)
+    }
+  }
+  return items.map((item) => ({ ...item, product: exact.get(squash(item.product)) ?? item.product }))
+}
+
+/** The name the quote takes for one of our products (PCR answers with its exact one). */
+export function pcrItemName(product: StoreProduct): string {
+  return product.name
+}
+
+/** A fresh order number in PCR's app format: "APP-" and 6–64 letters, digits or dashes. */
+export function newPcrOrderNumber(): string {
+  return `APP-${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`
+}
+
+export type PcrOrderResult =
+  | { kind: 'placed'; orderNumber: string; totals?: OrderTotals; paymentUrl?: string }
+  /** No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. */
+  | { kind: 'refused'; message?: string; field?: string; reason?: string }
+  | { kind: 'unauthorized' }
+  /**
+   * The order request got no clear answer: it may exist, so the app must not simply retry. `reason`: which way, short
+   * and with no customer data (e.g. "pcr-timeout", "pcr-500", "pcr-no-order-number (keys: ok,order)"), sent back in
+   * the reply so a failed try can be diagnosed from the browser.
+   */
+  | { kind: 'unconfirmed'; reason: string }
+
+/** PCR's message for a refusal: a field's message says most, then `message`, then an `error` that is a sentence. */
+function refusalMessage(body: unknown): string | undefined {
+  const b = payload(body)
+  // eslint-disable-next-line no-control-regex
+  const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 300) : undefined)
+  const fieldMessage = isRecord(b.fields) ? Object.values(b.fields).find((v) => typeof v === 'string' && v.trim()) : undefined
+  const error = typeof b.error === 'string' && /\s/.test(b.error.trim()) ? b.error : undefined
+  return clean(fieldMessage) ?? clean(b.message) ?? clean(error)
+}
+
+function errorCode(body: unknown): string | undefined {
+  const e = payload(body).error
+  return typeof e === 'string' ? e : undefined
+}
+
+interface Pricing {
+  totalUsd: number
+  totalCrc: number
+}
+
+function readPricing(value: unknown): Pricing | undefined {
+  if (!isRecord(value)) return undefined
+  const totalUsd = money(value.totalUsd)
+  const totalCrc = money(value.totalCrc)
+  return totalUsd !== undefined && totalCrc !== undefined ? { totalUsd, totalCrc } : undefined
+}
+
+export function payCardUrl(orderNumber: string, token: string, lang: 'es' | 'en'): string {
+  return `${PCR_API}/pay-card?order=${encodeURIComponent(orderNumber)}&token=${encodeURIComponent(token)}&lang=${lang}`
+}
+
+export function payBankUrl(token: string, lang: 'es' | 'en'): string {
+  return `${PCR_API}/pay-bank?lang=${lang}#${encodeURIComponent(token)}`
+}
+
+/** The order body PCR documents, with `dryRun` for a quote and the quote's pricing for the real thing. */
+export function buildPcrOrderBody(
+  request: CheckoutRequest,
+  items: { product: string; qty: number; price: number }[],
+  orderNumber: string,
+  pricing: Pricing | null,
+): Record<string, unknown> {
+  const { customer } = request
+  const { line1, line2, city, region, postalCode } = customer.address
+  const redeem: Redeem | undefined = request.redeem
+  return {
+    channel: 'app',
+    ...(pricing ? {} : { dryRun: true }),
+    ...(request.ref ? { referralCode: request.ref } : {}),
+    ...(redeem ? { redeem: { points: redeem.points ?? 0, creditUsd: redeem.creditUsd ?? 0, rewards: redeem.rewards ?? [] } } : {}),
+    order: {
+      order_number: orderNumber,
+      customer_name: customer.name,
+      customer_email: customer.email,
+      customer_phone: customer.phone,
+      customer_id_number: request.idNumber ?? '',
+      shipping_address: [line1, line2, city, region, postalCode].filter(Boolean).join(', '),
+      payment_method: request.paymentMethod,
+      currency: 'USD',
+      items,
+      total_usd: pricing?.totalUsd ?? 0,
+      total_crc: pricing?.totalCrc ?? 0,
+      research_ack: { accepted: true, version: RESEARCH_ACK_VERSION },
+      lang: request.language,
+    },
+  }
+}
+
+async function post(fetchFn: FetchLike, token: string, body: Record<string, unknown>, timeoutMs: number) {
+  const response = await fetchFn(ORDERS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  const json: unknown = await response.json().catch(() => null)
+  return { status: response.status, json }
+}
+
+/**
+ * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's (product names,
+ * quantities and prices only; no customer data).
+ */
+function priceChangedReason(attempt: number, items: { product: string; qty: number; price: number }[], sent: Pricing, body: Record<string, unknown>): string {
+  const list = (raw: unknown) =>
+    Array.isArray(raw)
+      ? raw
+          .filter(isRecord)
+          .slice(0, 8)
+          .map((i) => `${String(i.product ?? '?').slice(0, 40)}x${String(i.qty ?? '?')}@${String(i.price ?? '?')}`)
+          .join(', ')
+      : 'none'
+  const theirs = isRecord(body.pricing) ? body.pricing : {}
+  const fresh = readPricing(theirs)
+  const keys = Object.keys(isRecord(body.pricing) ? body.pricing : body).slice(0, 12).join(',')
+  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : `no totals, keys: ${keys}`} [${list(theirs.items)}])`
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f<>]/g, ' ')
+    .slice(0, 600)
+}
+
+/**
+ * An order answer outside 2xx/4xx (a PCR server error), for diagnosis: PCR's own error code and message if it sent
+ * any, and the items we sent (product names, quantities and prices only; no customer data).
+ */
+export function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
+  const b = payload(json)
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined)
+  const said = [text(b.error), text(b.message), text(b.detail), text(b.hint)].filter(Boolean).join(' | ')
+  const sent = items
+    .slice(0, 8)
+    .map((i) => `${i.product.slice(0, 40)}x${i.qty}@${i.price}`)
+    .join(', ')
+  return `pcr-${status} (${said ? `pcr said: ${said}` : json === null ? 'no JSON body' : `keys: ${Object.keys(b).slice(0, 12).join(',')}`}; sent [${sent}])`
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+    .slice(0, 600)
+}
+
+/**
+ * A refusal or sign-in problem from either request (no order was created for any of these). The reason names the
+ * step ("pcr-quote-400-…" or "pcr-order-400-…") and, when PCR objects to the items, the product names sent (names
+ * and quantities only; no customer data).
+ */
+function readFailure(status: number, json: unknown, step: 'quote' | 'order', items: { product: string; qty: number }[]): PcrOrderResult | undefined {
+  if (status === 401) return { kind: 'unauthorized' }
+  if (status >= 400 && status < 500 && errorCode(json) !== 'price_changed') {
+    const fields = payload(json).fields
+    const field = isRecord(fields) ? Object.keys(fields)[0] : undefined
+    console.error(`orders: pcr ${step} refused (${status} ${errorCode(json) ?? 'no code'}${field ? `, field ${field.slice(0, 40)}` : ''})`)
+    const code = (errorCode(json) ?? 'no-code').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
+    const sent =
+      field === 'items'
+        ? ` (sent [${items
+            .slice(0, 8)
+            .map((i) => `${i.product.slice(0, 60)}x${i.qty}`)
+            .join(', ')}])`
+            // eslint-disable-next-line no-control-regex
+            .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+        : ''
+    const reason = `pcr-${step}-${status}-${code}${sent}`.slice(0, 600)
+    return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason }
+  }
+  return undefined
+}
+
+/** A `dryRun` quote: PCR's answer and its pricing totals, or why there is none (nothing is saved either way). */
+async function getQuote(
+  fetchFn: FetchLike,
+  request: CheckoutRequest,
+  items: { product: string; qty: number; price: number }[],
+  orderNumber: string,
+  token: string,
+): Promise<{ quote: Record<string, unknown>; pricing: Pricing } | PcrOrderResult> {
+  let quote: Record<string, unknown>
+  try {
+    const { status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, null), QUOTE_TIMEOUT_MS)
+    const failed = readFailure(status, json, 'quote', items)
+    if (failed) return failed
+    if (status < 200 || status >= 300) {
+      console.error(`orders: pcr quote answered ${status}`)
+      return { kind: 'refused', reason: `pcr-quote-${status}` }
+    }
+    quote = payload(json)
+  } catch (err) {
+    console.error('orders: pcr quote failed:', err instanceof Error ? err.name : 'error')
+    return { kind: 'refused' }
+  }
+  const pricing = readPricing(quote.pricing)
+  if (!pricing) {
+    console.error('orders: pcr quote has no pricing totals')
+    return { kind: 'refused', reason: 'pcr-quote-no-pricing' }
+  }
+  return { quote, pricing }
+}
+
+/**
+ * Quotes and places a Peptides CR app order. Prices and names come from PCR's own product list, read here, never
+ * from the app.
+ */
+export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<PcrOrderResult> {
+  let products: StoreProduct[]
+  try {
+    products = await fetchPcrProducts(fetchFn)
+  } catch (err) {
+    console.error('orders: pcr product list failed:', err instanceof Error ? err.message : 'error')
+    return { kind: 'refused' }
+  }
+  const byRef = new Map(products.filter((p) => p.orderRef).map((p) => [p.orderRef!, p]))
+  let items: { product: string; qty: number; price: number }[] = []
+  for (const { ref, qty } of request.items) {
+    const product = byRef.get(ref)
+    if (!product?.price || product.price.currency !== 'USD') return { kind: 'refused', field: 'items' }
+    items.push({ product: pcrItemName(product), qty, price: product.price.amount })
+  }
+
+  const orderNumber = newPcrOrderNumber()
+  const quoted = await getQuote(fetchFn, request, items, orderNumber, token)
+  if ('kind' in quoted) return quoted
+  let { quote, pricing } = quoted
+  // Only the customer's products, with PCR's exact names; PCR adds its free gift itself (and ignores one sent).
+  items = pcrExactNames(items, quote.pricing)
+
+  let placed: Record<string, unknown> | undefined
+  for (let attempt = 0; attempt < 2 && !placed; attempt++) {
+    let status: number
+    let json: unknown
+    try {
+      ;({ status, json } = await post(fetchFn, token, buildPcrOrderBody(request, items, orderNumber, pricing), ORDER_TIMEOUT_MS))
+    } catch (err) {
+      // A timeout can land after PCR created the order.
+      const name = err instanceof Error ? err.name : 'error'
+      console.error('orders: pcr order request failed:', name)
+      return { kind: 'unconfirmed', reason: name === 'TimeoutError' ? 'pcr-timeout' : `pcr-request-${name.slice(0, 40)}` }
+    }
+    if (status === 409 && errorCode(json) === 'price_changed') {
+      // PCR's exchange rate refreshed (about hourly) between the quote and the order: quote again, as PCR's
+      // developer said, and place with the new quote's totals. Nothing was saved.
+      if (attempt === 1) {
+        const reason = priceChangedReason(attempt, items, pricing, payload(json))
+        console.error(`orders: ${reason}`)
+        return { kind: 'refused', message: refusalMessage(json), reason }
+      }
+      const again = await getQuote(fetchFn, request, items, orderNumber, token)
+      if ('kind' in again) return again
+      ;({ quote, pricing } = again)
+      items = pcrExactNames(items, quote.pricing)
+      continue
+    }
+    const failed = readFailure(status, json, 'order', items)
+    if (failed) return failed
+    if (status < 200 || status >= 300) {
+      const reason = serverErrorReason(status, json, items)
+      console.error(`orders: ${reason}`)
+      return { kind: 'unconfirmed', reason }
+    }
+    placed = payload(json)
+  }
+  if (!placed) return { kind: 'unconfirmed', reason: 'pcr-no-reply' }
+
+  const confirmed = typeof placed.orderNumber === 'string' && /^[A-Za-z0-9-]{3,64}$/.test(placed.orderNumber) ? placed.orderNumber : undefined
+  if (!confirmed) {
+    // The reply's top-level field names only (never values), to see where PCR put the order number.
+    const keys = (raw: unknown) => (isRecord(raw) ? Object.keys(raw).slice(0, 12).join(',').replace(/[^A-Za-z0-9_,]/g, '') : typeof raw)
+    const reason = `pcr-no-order-number (keys: ${keys(placed)})`.slice(0, 200)
+    console.error(`orders: ${reason}`)
+    return { kind: 'unconfirmed', reason }
+  }
+  const total = money(placed.totalUsd) ?? money(quote.totalUsd)
+  const result: PcrOrderResult & { kind: 'placed' } = { kind: 'placed', orderNumber: confirmed }
+  if (total !== undefined) {
+    const totals: OrderTotals = { currency: 'USD', total }
+    const shipping = money(quote.shippingUsd)
+    if (shipping !== undefined) totals.shipping = shipping
+    const saved = Math.round((pricing.totalUsd - total) * 100) / 100
+    if (saved > 0) totals.discount = saved
+    const applied = readRewardsApplied(placed.rewards ?? quote.rewards)
+    if (applied) totals.rewards = applied
+    result.totals = totals
+  }
+  const lang = request.language
+  if (request.paymentMethod === 'card' && typeof placed.paymentToken === 'string' && PAY_TOKEN.test(placed.paymentToken)) {
+    result.paymentUrl = payCardUrl(confirmed, placed.paymentToken, lang)
+  } else if (
+    (request.paymentMethod === 'sinpe' || request.paymentMethod === 'bank_transfer') &&
+    typeof placed.bankPaymentToken === 'string' &&
+    PAY_TOKEN.test(placed.bankPaymentToken)
+  ) {
+    result.paymentUrl = payBankUrl(placed.bankPaymentToken, lang)
+  } else if (request.paymentMethod !== 'whatsapp' && total !== 0) {
+    console.error(`orders: pcr ${request.paymentMethod} order reply has no payment token`)
+  }
+  return result
+}
