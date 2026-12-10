@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Promotions · %APP_NAME%</title>
+<!--
+  The marketing lead's promotions page (netlify/lib/promotions.ts). Built per brand by vite.config.ts
+  (adminPromotionsPage), served at /admin/promotions/, kept out of the app bundle and the offline cache.
+  Talks only to /api/admin/promotions with the password typed here, kept for this browser tab only.
+-->
+<style>
+:root{--accent:%ACCENT%;--bg:%BG%;--card:#fff;--ink:#17231d;--muted:#5d6a63;--line:#e3e1d6;--bad:#a4271b;--good:#1d6b3a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--accent);color:#fff;padding:18px max(5vw,16px)}
+header h1{margin:0;font-size:20px}
+header p{margin:2px 0 0;opacity:.85;font-size:14px}
+main{max-width:980px;margin:0 auto;padding:20px max(4vw,16px) 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{margin:0 0 12px;font-size:17px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input,textarea,select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cfccbf;border-radius:10px;background:#fff;color:inherit}
+textarea{min-height:92px;resize:vertical}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 35%,transparent);outline-offset:1px}
+.count{float:right;font-weight:400;color:var(--muted);font-size:13px}
+.count.over{color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer}
+button.primary{background:var(--accent);color:#fff}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.lang{border-top:1px solid var(--line);margin-top:14px;padding-top:2px}
+.lang:first-of-type{border-top:0;margin-top:0}
+.hint{color:var(--muted);font-size:13px;margin:4px 0 0}
+.preview{background:#1f1f22;color:#fff;border-radius:16px;padding:14px;display:flex;gap:12px;align-items:flex-start}
+.preview img{width:36px;height:36px;border-radius:8px;flex:none}
+.preview b{display:block;font-size:15px}
+.preview span{display:block;font-size:14px;opacity:.9;white-space:pre-wrap;overflow-wrap:anywhere}
+.preview small{opacity:.6;font-size:12px}
+.msg{margin:12px 0 0;padding:10px 12px;border-radius:10px;font-size:14px}
+.msg.bad{background:#fbebeb;color:var(--bad)}
+.msg.good{background:#e5f4e4;color:var(--good)}
+.msg:empty{display:none}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.actions{white-space:nowrap;text-align:right}
+td.actions button{min-height:36px;padding:0 12px;margin-left:6px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#f0efec}
+.pill.draft{background:#f9eeda}.pill.sending{background:#e7f1fb}.pill.sent{background:#e5f4e4}
+@media(max-width:600px){table,tbody{display:block}thead{display:none}tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}td{border:0;padding:3px 0}td.actions{text-align:left;white-space:normal}td.actions button{margin:6px 6px 0 0}}
+#login{max-width:420px;margin:40px auto}
+#app{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Promotions · %APP_NAME%</h1><p id="sub">Push notifications to every phone with the app's notifications on.</p></header>
+
+<main>
+  <form id="login" class="card" hidden>
+    <h2>Sign in</h2>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <div class="row"><button class="primary" type="submit">Sign in</button></div>
+    <p class="msg bad" id="loginMsg"></p>
+  </form>
+
+  <div id="app" hidden>
+    <div class="grid">
+      <form id="editor" class="card" novalidate>
+        <h2 id="editorTitle">New promotion</h2>
+        <div id="langs"></div>
+        <label for="linkKind">When tapped</label>
+        <select id="linkKind">
+          <option value="">Open the app</option>
+          <option value="/?open=shop">Open the Shop</option>
+          <option value="/?open=rewards">Open Rewards</option>
+          <option value="custom">Open a page on the store's website</option>
+        </select>
+        <div id="customWrap" hidden>
+          <label for="customUrl">Page address</label>
+          <input id="customUrl" type="url" inputmode="url" placeholder="https://">
+          <p class="hint" id="customHint"></p>
+        </div>
+        <div class="row">
+          <button class="primary" type="submit" id="save">Save draft</button>
+          <button type="button" id="test">Send test to this phone</button>
+          <button type="button" id="sendAll">Send to everyone</button>
+          <button type="button" id="newOne" hidden>New promotion</button>
+        </div>
+        <p class="msg" id="editorMsg"></p>
+      </form>
+
+      <section class="card">
+        <h2>Preview</h2>
+        <div id="previews"></div>
+        <p class="hint">Phones show it their own way; long text is cut off. Use "Send test to this phone" to see it for real.</p>
+        <p class="hint" id="phones"></p>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>All promotions</h2>
+      <table>
+        <thead><tr><th>Promotion</th><th>Status</th><th>Sent</th><th></th></tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+      <p class="hint" id="empty" hidden>No promotions yet.</p>
+      <div class="row"><button type="button" id="signOut">Sign out</button></div>
+    </section>
+  </div>
+</main>
+
+<script>
+{
+  const API = '/api/admin/promotions'
+  const KEY = 'promo-admin-password'
+  const MAX_TITLE = 65
+  const MAX_BODY = 240
+  const APP_NAME = %APP_NAME_JSON%
+  const LANG_NAMES = { en: 'English', es: 'Spanish' }
+  const $ = (id) => document.getElementById(id)
+  let password = ''
+  let state = null
+  let editing = null
+  let busy = false
+
+  function readSaved() { try { return sessionStorage.getItem(KEY) || '' } catch { return '' } }
+  function save(value) { try { value ? sessionStorage.setItem(KEY, value) : sessionStorage.removeItem(KEY) } catch {} }
+
+  function message(id, text, good) {
+    const el = $(id)
+    el.textContent = text || ''
+    el.className = 'msg ' + (good ? 'good' : 'bad')
+  }
+
+  async function api(method, body) {
+    let res
+    try {
+      res = await fetch(API, {
+        method,
+        headers: { Authorization: 'Bearer ' + password, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+    } catch {
+      return { status: 0, data: { error: 'offline' } }
+    }
+    // Anything but the function's JSON (a 404 page, or the app itself where the site's functions aren't running).
+    if (!(res.headers.get('content-type') || '').includes('application/json')) return { status: res.status, data: { error: 'no_service' } }
+    let data = {}
+    try { data = await res.json() } catch { data = { error: 'no_service' } }
+    return { status: res.status, data }
+  }
+
+  const ERRORS = {
+    wrong_password: 'That password is not right.',
+    not_configured: "Promotions aren't set up on this site yet: PROMO_ADMIN_PASSWORD and the push keys (VAPID) must be set, in Netlify for a site, or in .env when running on a computer.",
+    already_sent: 'This promotion has already been sent, so it can no longer be changed.',
+    no_phones: 'No phones have the app with notifications on yet.',
+    phone_gone: "This browser's notifications are off. Allow them and try again.",
+    send_failed: "The test couldn't be sent just now. Try again.",
+    sending: 'This promotion is still being sent.',
+    not_found: 'That promotion no longer exists.',
+    offline: "Couldn't reach the site. Check the internet connection and try again.",
+    no_service: "The promotions service isn't answering on this site, so its server functions may not be deployed or running. If it keeps happening, tell whoever looks after the site.",
+  }
+  function errorText(r) {
+    if (r.status === 429) return 'Too many tries. Wait a minute and try again.'
+    if (r.data.error === 'no_service') return ERRORS.no_service + ' (status ' + r.status + ')'
+    return r.data.message || ERRORS[r.data.error] || 'Something went wrong (' + r.status + '). Try again.'
+  }
+
+  async function load() {
+    const r = await api('GET')
+    if (r.status === 401 || (r.status === 503 && r.data.error === 'not_configured')) {
+      save('')
+      showLogin(errorText(r))
+      return false
+    }
+    if (!r.data.ok) { showLogin(errorText(r)); return false }
+    state = r.data
+    $('login').hidden = true
+    $('app').hidden = false
+    render()
+    return true
+  }
+
+  function showLogin(text) {
+    $('app').hidden = true
+    $('login').hidden = false
+    message('loginMsg', text || '')
+    $('password').focus()
+  }
+
+  // ---- Editor -------------------------------------------------------------
+  function buildLangFields() {
+    const wrap = $('langs')
+    wrap.textContent = ''
+    state.langs.forEach((lang, i) => {
+      const box = document.createElement('div')
+      box.className = 'lang'
+      const name = LANG_NAMES[lang] || lang
+      const needed = i === 0 ? ' (required)' : ' (optional; phones in ' + name + ' get the ' + LANG_NAMES[state.langs[0]] + ' text without it)'
+      box.innerHTML =
+        (state.langs.length > 1 ? '<p class="hint"></p>' : '') +
+        '<label>Title <span class="count"></span></label><input maxlength="' + MAX_TITLE + '">' +
+        '<label>Text <span class="count"></span></label><textarea maxlength="' + MAX_BODY + '"></textarea>'
+      if (state.langs.length > 1) box.querySelector('.hint').textContent = name + needed
+      const [title, body] = [box.querySelector('input'), box.querySelector('textarea')]
+      title.id = 'title-' + lang
+      body.id = 'body-' + lang
+      const [labelT, labelB] = box.querySelectorAll('label')
+      labelT.htmlFor = title.id
+      labelB.htmlFor = body.id
+      labelT.firstChild.textContent = state.langs.length > 1 ? 'Title (' + name + ') ' : 'Title '
+      labelB.firstChild.textContent = state.langs.length > 1 ? 'Text (' + name + ') ' : 'Text '
+      title.addEventListener('input', update)
+      body.addEventListener('input', update)
+      wrap.appendChild(box)
+    })
+  }
+
+  function formValue() {
+    const title = {}
+    const body = {}
+    for (const lang of state.langs) {
+      title[lang] = $('title-' + lang).value
+      body[lang] = $('body-' + lang).value
+    }
+    const kind = $('linkKind').value
+    const url = kind === 'custom' ? $('customUrl').value.trim() : kind
+    return { title, body, url }
+  }
+
+  function fill(promo) {
+    for (const lang of state.langs) {
+      $('title-' + lang).value = (promo && promo.title[lang]) || ''
+      $('body-' + lang).value = (promo && promo.body[lang]) || ''
+    }
+    const url = (promo && promo.url) || ''
+    const preset = ['', '/?open=shop', '/?open=rewards'].includes(url)
+    $('linkKind').value = preset ? url : 'custom'
+    $('customUrl').value = preset ? '' : url
+    update()
+  }
+
+  function update() {
+    for (const lang of state.langs) {
+      for (const [field, max] of [['title', MAX_TITLE], ['body', MAX_BODY]]) {
+        const el = $(field + '-' + lang)
+        const count = el.closest('.lang').querySelectorAll('.count')[field === 'title' ? 0 : 1]
+        count.textContent = el.value.length + ' / ' + max
+        count.classList.toggle('over', el.value.length > max)
+      }
+    }
+    $('customWrap').hidden = $('linkKind').value !== 'custom'
+    renderPreviews()
+    const locked = editing && editing.status !== 'draft'
+    for (const el of $('editor').querySelectorAll('input,textarea,select')) el.disabled = Boolean(locked)
+    $('save').hidden = Boolean(locked)
+    $('sendAll').disabled = Boolean(locked)
+    $('newOne').hidden = !editing
+    $('editorTitle').textContent = !editing ? 'New promotion' : locked ? 'Sent promotion' : 'Edit draft'
+  }
+
+  function renderPreviews() {
+    const wrap = $('previews')
+    wrap.textContent = ''
+    const v = formValue()
+    state.langs.forEach((lang) => {
+      if (lang !== state.langs[0] && !v.title[lang] && !v.body[lang]) return
+      const card = document.createElement('div')
+      card.className = 'preview'
+      card.style.marginBottom = '10px'
+      card.innerHTML = '<img src="/brand/icon-192.png" alt=""><div><small></small><b></b><span></span></div>'
+      card.querySelector('small').textContent = APP_NAME + (state.langs.length > 1 ? ' · ' + LANG_NAMES[lang] : '')
+      card.querySelector('b').textContent = v.title[lang] || 'Title'
+      card.querySelector('span').textContent = v.body[lang] || 'Text'
+      wrap.appendChild(card)
+    })
+  }
+
+  async function saveDraft() {
+    const r = await api('POST', { action: 'save', id: editing ? editing.id : undefined, promotion: formValue() })
+    if (!r.data.ok) { message('editorMsg', errorText(r)); return null }
+    editing = r.data.promotion
+    await load()
+    message('editorMsg', 'Draft saved.', true)
+    return editing
+  }
+
+  // ---- Test send: this browser's own push subscription ----------------------
+  function decodeKey(base64Url) {
+    const padded = base64Url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64Url.length / 4) * 4, '=')
+    const raw = atob(padded)
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0))
+  }
+
+  async function thisPhone() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      throw new Error("This browser can't receive push notifications here. On an iPhone only the installed app can, so test on Android Chrome or a computer.")
+    }
+    if (!state.vapidPublicKey) throw new Error("The site's push keys aren't set in Netlify.")
+    const permission = await Notification.requestPermission()
+    if (permission !== 'granted') throw new Error('Allow notifications for this site in the browser, then try again.')
+    // The app's own service worker shows the notification; register it if the app was never opened here.
+    const registration = (await navigator.serviceWorker.getRegistration('/')) || (await navigator.serviceWorker.register('/sw.js', { scope: '/' }))
+    await navigator.serviceWorker.ready
+    const existing = await registration.pushManager.getSubscription()
+    const subscription = existing || (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(state.vapidPublicKey) }))
+    return subscription.toJSON()
+  }
+
+  async function sendTest() {
+    // A new or edited draft is saved first, so the test shows what would be sent.
+    if (!editing || editing.status === 'draft') {
+      if (!(await saveDraft())) return
+    }
+    let subscription
+    try { subscription = await thisPhone() } catch (err) { message('editorMsg', err.message); return }
+    const r = await api('POST', { action: 'test', id: editing.id, subscription })
+    if (!r.data.ok) { message('editorMsg', errorText(r)); return }
+    message('editorMsg', r.data.sent > 1 ? 'Sent ' + r.data.sent + ' tests to this phone, one per language.' : 'Test sent to this phone.', true)
+  }
+
+  function phonesText(n) { return n + ' phone' + (n === 1 ? '' : 's') }
+
+  async function sendAll() {
+    if (!(await saveDraft())) return
+    if (!window.confirm('Send this promotion to ' + phonesText(state.phones) + ' now? This can\'t be undone.')) return
+    message('editorMsg', 'Sending…', true)
+    const r = await api('POST', { action: 'send', id: editing.id })
+    if (!r.data.ok) { message('editorMsg', errorText(r)); return }
+    editing = r.data.promotion
+    await load()
+    sentMessage(r.data.promotion)
+  }
+
+  function sentMessage(p) {
+    if (!editing || editing.id !== p.id) return
+    if (p.status === 'sent') message('editorMsg', 'Sent to ' + phonesText(p.sent || 0) + '.' + (p.failed ? ' ' + phonesText(p.failed) + " couldn't be reached just now." : ''), !p.failed || Boolean(p.sent))
+    else message('editorMsg', 'Sending: ' + (p.cursor || 0) + ' of ' + (p.total || 0) + ' phones so far. Keep this page open until it finishes.', true)
+  }
+
+  // A promotion too big for one request: keep asking the server to send more until it's done. Only one loop runs;
+  // the server lets one sender at a time work on a promotion, so another tab or the site's own schedule is safe.
+  let keepGoing = false
+  async function keepSending() {
+    if (keepGoing) return
+    keepGoing = true
+    try {
+      for (;;) {
+        const p = state && state.promotions.find((x) => x.status === 'sending')
+        if (!p || !password) return
+        const before = p.cursor || 0
+        const r = await api('POST', { action: 'continue', id: p.id })
+        if (r.status === 401) { save(''); showLogin(errorText(r)); return }
+        if (!r.data.ok) {
+          if (r.data.error === 'not_found') { await load(); continue }
+          // Try again shortly; the list keeps showing the last known progress.
+          await new Promise((done) => setTimeout(done, 15000))
+          continue
+        }
+        const i = state.promotions.findIndex((x) => x.id === p.id)
+        if (i >= 0) state.promotions[i] = r.data.promotion
+        render()
+        sentMessage(r.data.promotion)
+        // No progress: another sender has it for now; check back in a few seconds.
+        if (r.data.promotion.status === 'sending' && (r.data.promotion.cursor || 0) === before) await new Promise((done) => setTimeout(done, 5000))
+      }
+    } finally {
+      keepGoing = false
+    }
+  }
+
+  // ---- List ---------------------------------------------------------------
+  function when(ms) {
+    return ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  }
+
+  function render() {
+    $('sub').textContent = state.phones + ' phone' + (state.phones === 1 ? '' : 's') + ' with notifications on get promotions.'
+    $('phones').textContent = 'Phones that get it: ' + state.phones + '.'
+    $('customHint').textContent = 'Only pages on ' + state.storeDomain + ' are allowed.'
+    if (!$('langs').childElementCount) buildLangFields()
+    if (editing) editing = state.promotions.find((p) => p.id === editing.id) || null
+    update()
+
+    const list = $('list')
+    list.textContent = ''
+    $('empty').hidden = state.promotions.length > 0
+    for (const p of state.promotions) {
+      const tr = document.createElement('tr')
+      tr.innerHTML = '<td><b></b><br><span class="hint"></span></td><td><span class="pill"></span></td><td></td><td class="actions"></td>'
+      const first = state.langs[0]
+      tr.querySelector('b').textContent = p.title[first] || ''
+      tr.querySelector('.hint').textContent = p.body[first] || ''
+      const pill = tr.querySelector('.pill')
+      pill.textContent = p.status === 'sending' ? 'Sending' : p.status === 'sent' ? 'Sent' : 'Draft'
+      pill.classList.add(p.status)
+      const cells = tr.querySelectorAll('td')
+      cells[2].textContent =
+        p.status === 'draft' ? '' :
+        p.status === 'sending' ? (p.cursor || 0) + ' of ' + (p.total || 0) + ' phones…' :
+        when(p.finishedAt || p.sentAt) + ' · ' + phonesText(p.sent || 0) +
+          (p.failed ? ', ' + p.failed + " couldn't be reached" : '') +
+          (p.removed ? ' (' + p.removed + ' had turned notifications off)' : '')
+      const actions = cells[3]
+      const open = document.createElement('button')
+      open.type = 'button'
+      open.textContent = p.status === 'draft' ? 'Edit' : 'View'
+      open.addEventListener('click', () => { editing = p; fill(p); message('editorMsg', ''); window.scrollTo({ top: 0, behavior: 'smooth' }) })
+      actions.appendChild(open)
+      if (p.status !== 'sending') {
+        const del = document.createElement('button')
+        del.type = 'button'
+        del.className = 'danger'
+        del.textContent = 'Delete'
+        del.addEventListener('click', guarded(async () => {
+          if (!window.confirm('Delete this promotion' + (p.status === 'sent' ? ' from the list? Phones that got it keep it.' : '?'))) return
+          const r = await api('POST', { action: 'delete', id: p.id })
+          if (!r.data.ok) { message('editorMsg', errorText(r)); return }
+          if (editing && editing.id === p.id) { editing = null; fill(null) }
+          await load()
+        }))
+        actions.appendChild(del)
+      }
+      list.appendChild(tr)
+    }
+
+    if (state.promotions.some((p) => p.status === 'sending')) keepSending()
+  }
+
+  // ---- Wiring -------------------------------------------------------------
+  // One action at a time, buttons off meanwhile: a double click can't save twice or send twice.
+  function guarded(fn) {
+    return async () => {
+      if (busy) return
+      busy = true
+      const buttons = () => document.querySelectorAll('#editor button, #list button, #login button')
+      for (const b of buttons()) b.disabled = true
+      try { await fn() } finally {
+        busy = false
+        for (const b of buttons()) b.disabled = false
+        if (state) update()
+      }
+    }
+  }
+
+  $('login').addEventListener('submit', (e) => {
+    e.preventDefault()
+    guarded(async () => {
+      password = $('password').value
+      if (await load()) { save(password); fill(null) }
+    })()
+  })
+  $('editor').addEventListener('submit', (e) => { e.preventDefault(); guarded(saveDraft)() })
+  $('linkKind').addEventListener('change', update)
+  $('customUrl').addEventListener('input', update)
+  $('test').addEventListener('click', guarded(sendTest))
+  $('sendAll').addEventListener('click', guarded(sendAll))
+  $('newOne').addEventListener('click', () => { editing = null; fill(null); message('editorMsg', '') })
+  $('signOut').addEventListener('click', () => { save(''); password = ''; state = null; editing = null; $('langs').textContent = ''; showLogin('') })
+
+  password = readSaved()
+  if (password) load().then((ok) => { if (ok) fill(null) })
+  else showLogin('')
+}
+</script>
+</body>
+</html>

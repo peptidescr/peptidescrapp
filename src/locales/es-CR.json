@@ -335,7 +335,7 @@
       "testSent": "Notificación de prueba enviada.",
       "testFailed": "No se pudo mostrar una notificación. Revisá los ajustes de notificaciones de {{appName}} en tu dispositivo.",
       "reliabilityNotePush": "Los recordatorios llegan incluso con la aplicación cerrada. Todo lo que venció mientras tu teléfono estaba apagado o sin conexión aparece en Inicio con un toque para registrarlo.",
-      "pushNote": "Para entregar recordatorios con la aplicación cerrada, la dirección de notificaciones anónima de tu dispositivo y las horas de tus próximos recordatorios se envían a nuestro servidor. Los nombres de compuestos y las dosis nunca salen de tu dispositivo."
+      "pushNote": "Con las notificaciones activadas, la dirección de notificaciones anónima de tu dispositivo, el idioma de la aplicación y las horas de tus próximos recordatorios se envían a nuestro servidor. Así llegan los recordatorios con la aplicación cerrada, y también las ofertas y novedades de la tienda. Los nombres de compuestos y las dosis nunca salen de tu dispositivo."
     },
     "install": {
       "title": "Instalación",

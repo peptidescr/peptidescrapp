@@ -8,22 +8,32 @@ import {
   MAX_BODY_CHARS,
   parseScheduleRequest,
   selectDue,
+  type PromoSubscriber,
   type PushSubscriptionData,
   type StoredSchedule,
 } from './pushLogic.ts'
 
-export interface ScheduleStore {
-  get(key: string): Promise<StoredSchedule | null>
-  set(key: string, value: StoredSchedule): Promise<void>
+/** A key-value store (Netlify Blobs in production, a Map in tests). */
+export interface KeyValueStore<T> {
+  get(key: string): Promise<T | null>
+  set(key: string, value: T): Promise<void>
   delete(key: string): Promise<void>
   keys(): Promise<string[]>
 }
 
-/** POST /api/push/schedule — a device replaces its whole upcoming-reminder list. */
+export type ScheduleStore = KeyValueStore<StoredSchedule>
+export type SubscriberStore = KeyValueStore<PromoSubscriber>
+
+/**
+ * POST /api/push/schedule — a device replaces its whole upcoming-reminder list. The same call keeps the phone on
+ * the promotions list (`subscribers`), with its language, whether or not it has reminders: every phone that allowed
+ * notifications gets promotions (netlify/lib/promotions.ts).
+ */
 export async function handleScheduleRequest(
   req: Request,
   store: ScheduleStore,
   now: number = Date.now(),
+  subscribers?: SubscriberStore,
 ): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
 
@@ -47,11 +57,14 @@ export async function handleScheduleRequest(
   } else {
     await store.set(key, { subscription: parsed.subscription, items: parsed.items, updatedAt: now })
   }
+  if (subscribers) {
+    await subscribers.set(key, { subscription: parsed.subscription, ...(parsed.lang ? { lang: parsed.lang } : {}), updatedAt: now })
+  }
   return Response.json({ ok: true, count: parsed.items.length })
 }
 
 /** What sending a push can fail with that matters here: the push service saying the subscription is gone. */
-function isGone(err: unknown): boolean {
+export function isGone(err: unknown): boolean {
   const status = (err as { statusCode?: number } | null)?.statusCode
   return status === 404 || status === 410
 }

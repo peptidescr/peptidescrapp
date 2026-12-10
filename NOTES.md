@@ -3187,3 +3187,61 @@ too. **Not confirmed:** the layout of PCR's two-language message (section 4 of i
 as `message` (string or `{ es, en }`), `message_es`/`message_en` or `messageEs`/`messageEn`.
 
 **Not checked in a browser** (needs a store sign-in with a pending order). Typecheck, lint and tests pass.
+
+## Promotions by push, from an admin page (9 December 2026, on `staging`)
+
+The marketing lead writes, edits and sends promotional notifications from **`/admin/promotions/`** on each site
+(the user's choice over a third-party service or a Supabase table). The page is one file, `src/admin/promotions.html`,
+filled in per brand at build time (`adminPromotionsPage` in `vite.config.ts`), outside the app bundle; the service
+worker neither caches it nor answers it with the app.
+
+- **Who gets them:** every phone that allowed notifications. There is no separate opt-in (the user: "everyone should
+  get promotions"). The app's usual reminder sync (`POST /api/push/schedule`) now also sends the app's language and
+  keeps the phone in the `promo-subscribers` Blobs store, even when it has no reminders; a language switch syncs
+  again. A customer stops them by turning the app's notifications off; the push service then reports the phone
+  gone and it's dropped. Phones that already allowed notifications join the next time the app opens.
+- **The page:** password `PROMO_ADMIN_PASSWORD` (Netlify env var per site, Functions scope; constant-time check, 30
+  tries a minute). Title and text per language (UPD English; PCR Spanish required, English optional and falling
+  back to Spanish), "When tapped": the app, the Shop (`/?open=shop`), Rewards (`/?open=rewards`) or a page on the
+  store's own domain. Save draft, Send test to this phone (one per language written), Send to everyone (confirm with
+  the phone count), and the list of what was sent with counts. **Send now only**; scheduling later.
+- **Sending:** "Send to everyone" snapshots the phone list (`promotion-queues`, its own key per send), marks the
+  promotion `sending` and delivers it in that same request, 50 phones at a time, saving its place after each step,
+  for up to 20 s (an estimated few thousand phones; not measured). A longer list carries on from the open page, which calls `continue` until
+  it's done, and on the live site from the every-minute `push-send`. **Netlify runs scheduled functions only on the
+  published deploy, never on branch deploys or locally** (docs, checked 10 December 2026), so sending must not
+  depend on `push-send`: the first version did, and would have stayed at "Sending" forever on staging.
+  One sender at a time: a sender takes a 60 s lease on the promotion with a conditional write (Blobs ETag,
+  `onlyIfMatch`), and every save is conditional on its own last write, so the page, a second tab and `push-send`
+  never send the same step together; Send, and saving a draft, are conditional too (a double press sends once).
+  A sender that dies frees the promotion when its lease runs out; the next one repeats at most the step cut off.
+  The promotion stores are strongly consistent (the default, eventual, can read an old value for up to a minute).
+  Payload `{ type: "promo", id, title, body, url? }`; `sw-notifications.js` shows it and opens the link.
+- **iPhone:** push only reaches the installed app, so "Send test to this phone" works from Android Chrome or a
+  computer, not from Safari on an iPhone.
+- **Wording:** the terms (both brands, both languages) and Settings → Notifications' note now say the app's language
+  is sent and that notifications include the store's offers and news.
+
+- **Locally (`npm run dev`):** Netlify's own Vite plugin (`@netlify/vite-plugin`, dev dependency; the user's choice
+  over Netlify CLI, 10 December 2026) runs the promotions API and the push sign-up, with a local Blobs store in
+  `.netlify/` (git-ignored). Only those two (`localFunctions` in `vite.config.ts`): every other `/api` path the local
+  mock didn't answer is refused, because the order functions place real orders and allow them in development only
+  on the understanding that the mock alone serves them locally. The plugin doesn't read `.env`, so
+  `PROMO_ADMIN_PASSWORD` and the VAPID keys are copied from it, and the functions get the brand being run. The
+  page needs both VAPID keys in `.env` locally (`npx web-push generate-vapid-keys`; a local pair, not the sites').
+  Dev server only: builds are unchanged. At start the plugin looks up a rough location from Netlify's
+  `netlifind.netlify.app` (cached a day), as `netlify dev` does; nothing else leaves the computer while the project
+  isn't linked. Before this, `npm run dev` served the app's HTML for `/api/admin/promotions`, which the page showed
+  as "Something went wrong (200)"; it now says plainly when the service isn't answering.
+
+**Checked (10 December 2026):** typecheck, lint, tests (UPD 643/643, PCR 642/643 with the old `brands.test`
+failure), both brands build unchanged (page emitted, kept out of the offline cache, no Netlify plugin output). On
+`npm run dev` with the plugin: save, edit, list right after a write (strong reads and ETag writes work in the local
+store), Send delivering at once with no schedule, a second Send and an edit after sending refused, delete, wrong
+password, other origin refused, `/admin/*` headers, and `/api/orders`, `/api/orders/pay`, `/api/rewards` and
+`/.netlify/functions/orders` refused locally. In headless Chrome: the page's messages for a non-JSON answer, no
+connection and a wrong password; sign-in, save, Send (buttons off meanwhile; a double click sends once), and the page
+continuing a long send to the end. **Not checked:** a real push to a phone, and the live Netlify Blobs service (the
+local emulation only).
+
+**In Netlify (user):** add `PROMO_ADMIN_PASSWORD` on each site (staging first), then open `/admin/promotions/`.

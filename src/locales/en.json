@@ -335,7 +335,7 @@
       "testSent": "Test notification sent.",
       "testFailed": "Couldn't show a notification. Check your device's notification settings for {{appName}}.",
       "reliabilityNotePush": "Reminders arrive even when the app is closed. Anything that came due while your phone was off or offline shows up on Home with one tap to log it.",
-      "pushNote": "To deliver reminders while the app is closed, your device's anonymous push address and the times of your upcoming reminders are sent to our server. Compound names and doses never leave your device."
+      "pushNote": "With notifications on, your device's anonymous push address, the app's language and the times of your upcoming reminders are sent to our server. That's how reminders arrive while the app is closed, and how the store's offers and news reach you. Compound names and doses never leave your device."
     },
     "install": {
       "title": "Install",

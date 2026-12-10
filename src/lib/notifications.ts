@@ -266,10 +266,13 @@ export function startReminderLoop(): () => void {
   const interval = setInterval(check, CHECK_INTERVAL_MS)
   document.addEventListener('visibilitychange', onVisible)
   window.addEventListener('focus', check)
+  // The push server keeps the phone's language for promotions; a language switch re-sends it.
+  i18n.on('languageChanged', requestPushSync)
   return () => {
     clearInterval(interval)
     document.removeEventListener('visibilitychange', onVisible)
     window.removeEventListener('focus', check)
+    i18n.off('languageChanged', requestPushSync)
   }
 }
 

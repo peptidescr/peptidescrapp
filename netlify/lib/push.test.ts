@@ -128,6 +128,26 @@ describe('handleScheduleRequest', () => {
     expect(store.data.size).toBe(0)
   })
 
+  it('keeps every phone on the promotions list with its language, even with no reminders left', async () => {
+    const store = memoryStore()
+    const subscribers = new Map<string, unknown>()
+    const promo = {
+      get: async (k: string) => (subscribers.get(k) as never) ?? null,
+      set: async (k: string, v: unknown) => void subscribers.set(k, v),
+      delete: async (k: string) => void subscribers.delete(k),
+      keys: async () => [...subscribers.keys()],
+    }
+    await handleScheduleRequest(post({ subscription, items: [], lang: 'es' }), store, NOW, promo)
+    expect(store.data.size).toBe(0)
+    expect(subscribers.get(endpointKey(ENDPOINT))).toEqual({ subscription, lang: 'es', updatedAt: NOW })
+    // An app from before promotions sends no language; anything else is ignored too.
+    await handleScheduleRequest(post({ subscription, items: [], lang: 'fr' }), store, NOW + 1, promo)
+    expect(subscribers.get(endpointKey(ENDPOINT))).toEqual({ subscription, updatedAt: NOW + 1 })
+    // The endpoint allow-list still applies.
+    await handleScheduleRequest(post({ subscription: { ...subscription, endpoint: 'https://evil.example.com/x' }, items: [] }), store, NOW, promo)
+    expect(subscribers.size).toBe(1)
+  })
+
   it('rejects wrong methods, oversize bodies, bad JSON and bad input', async () => {
     const store = memoryStore()
     expect((await handleScheduleRequest(new Request('https://x.test/', { method: 'GET' }), store, NOW)).status).toBe(405)

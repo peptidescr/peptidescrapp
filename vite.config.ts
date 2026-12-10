@@ -6,6 +6,7 @@ import { environmentFromContext } from './src/lib/environment.ts'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import netlify from '@netlify/vite-plugin'
 import { getBrand, type BrandConfig } from './src/brand/brands.ts'
 import { handleCatalogueRequest, toCatalogueBrand, type CatalogueResponse } from './netlify/lib/catalogue.ts'
 import { handleOrderRequest } from './netlify/lib/checkout.ts'
@@ -141,6 +142,47 @@ function catalogueApi(brand: BrandConfig): Plugin {
 }
 
 /**
+ * The Netlify functions `npm run dev` runs, through Netlify's own Vite plugin (Netlify's documented local setup for
+ * Vite projects): the promotions page's API and the push sign-up, with a local Blobs store in .netlify/. No others.
+ *
+ * The order functions place real orders, and src/lib/environment.ts allows orders in development only because,
+ * locally, the mock store alone answers them (catalogueApi). So every other /api path that the mock didn't answer is
+ * refused here, before the plugin can run the real function.
+ *
+ * The plugin doesn't read .env (it takes the shell's variables and, for a project linked to a Netlify site, the
+ * site's), so the values these two functions need are copied from .env, and VITE_BRAND follows the brand being run.
+ */
+const LOCAL_FUNCTION_PATHS = ['/api/admin/promotions', '/api/push/schedule']
+const LOCAL_FUNCTION_ENV = ['PROMO_ADMIN_PASSWORD', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT']
+
+function localFunctions(mode: string, brand: BrandConfig): Plugin[] {
+  const guard: Plugin = {
+    name: 'local-functions-guard',
+    apply: 'serve',
+    configureServer(server) {
+      // A real dev server only (vitest's has none), so tests never see these values.
+      if (!server.httpServer) return
+      const env = loadEnv(mode, process.cwd(), '')
+      for (const key of LOCAL_FUNCTION_ENV) if (process.env[key] === undefined && env[key]) process.env[key] = env[key]
+      process.env.VITE_BRAND = brand.id
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split('?')[0] ?? ''
+        if (!(path.startsWith('/api/') || path.startsWith('/.netlify/')) || LOCAL_FUNCTION_PATHS.includes(path)) return next()
+        res.statusCode = 404
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ ok: false, error: 'not_served_locally' }))
+      })
+    },
+  }
+  // Only what these two functions use: no edge functions, image CDN, database or redirects.
+  const plugins = netlify({ edgeFunctions: { enabled: false }, images: { enabled: false }, database: { enabled: false }, redirects: { enabled: false } }) as Plugin[]
+  // Its dev-server part only (it also returns build-time parts): the build stays exactly as before.
+  const devServer = plugins.filter((p) => p.name === 'vite-plugin-netlify').map((p): Plugin => ({ ...p, apply: 'serve' }))
+  if (devServer.length !== 1) throw new Error('@netlify/vite-plugin changed shape: check localFunctions in vite.config.ts')
+  return [guard, ...devServer]
+}
+
+/**
  * Whether this build is the live site search engines should index. Netlify
  * sets CONTEXT on every build: 'production' for the live site, otherwise a
  * deploy preview or branch deploy. A local build (no CONTEXT) is treated as
@@ -217,6 +259,36 @@ if(window.parent&&window.parent!==window){window.parent.postMessage(msg,location
 }
 
 /**
+ * The marketing lead's promotions page (src/admin/promotions.html, netlify/lib/promotions.ts), filled in with the
+ * brand and served at /admin/promotions/. A plain page with its own script, outside the app bundle; the service
+ * worker neither caches it nor answers it with the app (see the workbox options below).
+ */
+function adminPromotionsPage(brand: BrandConfig): Plugin {
+  // The brands' primary colours (src/brand/<brand>/tokens.css: PCR navy, UPD forest).
+  const accent = brand.id === 'pcr' ? '#0b2e6e' : '#1f4233'
+  const html = () =>
+    readFileSync(fileURLToPath(new URL('./src/admin/promotions.html', import.meta.url)), 'utf8')
+      .replaceAll('%APP_NAME_JSON%', JSON.stringify(brand.appName).replace(/</g, '\\u003c'))
+      .replaceAll('%APP_NAME%', escapeHtml(brand.appName))
+      .replaceAll('%ACCENT%', accent)
+      .replaceAll('%BG%', brand.themeColors.light)
+  return {
+    name: 'admin-promotions-page',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split('?')[0]
+        if (path !== '/admin/promotions' && path !== '/admin/promotions/') return next()
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        res.end(html())
+      })
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'admin/promotions/index.html', source: html() })
+    },
+  }
+}
+
+/**
  * robots.txt and sitemap.xml, generated from the brand (see seo.ts) rather
  * than kept as files, because each brand has its own address. Served by the
  * dev server too, so they can be checked locally.
@@ -269,9 +341,12 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       sharedPublicFiles(),
       catalogueApi(brand),
+      // After catalogueApi: the local mock answers its own paths first; then the guard; then Netlify's plugin.
+      ...localFunctions(mode, brand),
       brandHtml(brand, indexable),
       seoFiles(brand, indexable),
       payReturnPage(brand),
+      adminPromotionsPage(brand),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['brand/*.svg', 'brand/*.png'],
@@ -303,10 +378,12 @@ export default defineConfig(({ mode }) => {
         workbox: {
           // App shell + local assets only — no network calls after load.
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          // The promotions page is for one person and always loaded fresh (adminPromotionsPage).
+          globIgnores: ['admin/**'],
           navigateFallback: '/index.html',
           // The push API endpoints must never be answered with the app shell.
-          // The payment return page is its own static file, never the app (see payReturnPage).
-          navigateFallbackDenylist: [/^\/api\//, /^\/pay-return\.html/, /^\/mock-pay\.html/],
+          // The payment return page and the promotions page are their own static files, never the app.
+          navigateFallbackDenylist: [/^\/api\//, /^\/pay-return\.html/, /^\/mock-pay\.html/, /^\/admin\//],
           importScripts: ['/sw-notifications.js'],
         },
         devOptions: {

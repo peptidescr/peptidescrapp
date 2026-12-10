@@ -7,5 +7,12 @@
   [headers.values]
     Cache-Control = "no-cache"
 
+# The promotions page (netlify/lib/promotions.ts): always fresh, never indexed.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Robots-Tag = "noindex, nofollow"
+
 [functions]
   directory = "netlify/functions"
