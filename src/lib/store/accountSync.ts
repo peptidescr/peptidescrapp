@@ -2,15 +2,18 @@
  * Saving the customer's tracking data to their store account, and getting it back (December 2026).
  *
  * While a customer is signed in and "Save my data to my account" is on (on by default; Settings and the sign-in form),
- * the phone and the account hold the same data. The rules (the user, 10 December 2026):
+ * the phone and the account hold the same data. The rules (the user, 10 and 11 December 2026):
  *
- * - **Signing in** (or turning the switch on): the account comes first. If it holds tracking data, that data replaces
- *   the phone's, so a new or wiped phone gets everything back. If it holds none, the phone's data is saved to it.
+ * - **Signing in on a phone that has never matched this account** (a new or wiped phone, or another customer's): the
+ *   account comes first. If it holds tracking data, that data replaces the phone's, so the customer gets everything
+ *   back. If it holds none, the phone's data is saved to it.
  * - **After that**, each change on the phone is saved to the account a few seconds later.
- * - **Each time the app opens or comes back**, the account is read again. Whichever side changed since they last
- *   matched wins: an edit made on another phone comes down; an edit made here while offline goes up. When both
- *   changed, the newer one wins (the phone's last change against the time the account was last saved), and the
- *   account wins a tie or when the phone's time isn't known.
+ * - **Each time the app opens or comes back, or the same customer signs in again on this phone**, the account is read
+ *   again. Whichever side changed since they last matched wins: an edit made on another phone comes down; an edit
+ *   made here while offline (or signed out) goes up. When both changed, the newer one wins (the phone's last change
+ *   against the time the account was last saved), and the account wins a tie or when the phone's time isn't known.
+ * - **Until the current terms are accepted on this phone** (they're what say the data is saved), nothing goes up; the
+ *   account's data can still come down, since it is the customer's own.
  *
  * Nothing is merged: one side's whole data replaces the other's. Before the phone's data is ever replaced, it's kept
  * as a local snapshot (the same snapshots as the daily ones, src/lib/backup.ts), so it isn't lost outright.
@@ -107,6 +110,8 @@ export interface SyncDeps {
   setState(state: SyncState | null): void
   customer(): StoreCustomer | null
   enabled(): boolean
+  /** Whether the phone may save to the account yet (the current terms accepted on this phone). */
+  canUpload(): boolean
   now(): number
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
@@ -175,6 +180,7 @@ export function createAccountSync(deps: SyncDeps) {
   let latest: AccountData | null = null
   let pushing: Promise<void> | null = null
   let lastCheck = -Infinity
+  let running: Promise<void> = Promise.resolve()
   /** Bumped on every start/stop, so work begun for an earlier customer (or before a sign-out) drops its result. */
   let generation = 0
 
@@ -184,6 +190,7 @@ export function createAccountSync(deps: SyncDeps) {
 
   /** Saves the phone's data over the account's; true when it worked (and the two now match). */
   async function write(email: string, gen: number, data: AccountData): Promise<boolean> {
+    if (!deps.canUpload()) return false
     const savedAt = deps.phoneChangedAt() ?? new Date(deps.now()).toISOString()
     const ok = await deps.remote.write(data, savedAt).catch(() => false)
     if (!ok || !active(email, gen)) return false
@@ -236,7 +243,7 @@ export function createAccountSync(deps: SyncDeps) {
   }
 
   /** Brings the phone and the account into line (see the header for the rules); false when it couldn't. */
-  async function reconcile(email: string, gen: number, signingIn: boolean): Promise<boolean> {
+  async function reconcile(email: string, gen: number): Promise<boolean> {
     const saved = await deps.remote.read().catch(() => 'failed' as const)
     if (saved === 'failed' || !active(email, gen)) return false
     const phone = await deps.load()
@@ -257,8 +264,8 @@ export function createAccountSync(deps: SyncDeps) {
     }
 
     const state = deps.getState()
-    const known = !signingIn && state?.email === email ? state : null
-    // Signing in: the account comes first.
+    const known = state?.email === email ? state : null
+    // This phone has never matched this account (a new or wiped phone, or another account): the account comes first.
     if (!known) return restore(email, gen, saved)
 
     const phoneChanged = phonePrint !== known.phone
@@ -275,44 +282,59 @@ export function createAccountSync(deps: SyncDeps) {
 
   return {
     /**
-     * Starts (or restarts) for whoever is signed in now; stops when no one is, or the switch is off. 'sign-in' gives
-     * the account precedence; 'open' and 'back' (the app coming back, read at most every RECHECK_MS) let the side
-     * that changed win.
+     * Starts (or restarts) for whoever is signed in now; stops when no one is, or the switch is off. 'back' (the app
+     * coming back, or back online) reads the account at most every RECHECK_MS while all is well.
      */
-    async start(reason: StartReason): Promise<void> {
-      if (reason === 'back' && stopWatching !== null && deps.now() - lastCheck < RECHECK_MS) return
-      const gen = ++generation
-      stopWatching?.()
-      stopWatching = null
-      if (timer !== null) deps.clearTimer(timer)
-      timer = null
-      latest = null
-      const customer = deps.customer()
-      if (!customer || !deps.enabled()) return
-      const state = deps.getState()
-      if (state && state.email !== customer.email) deps.setState(null)
-      lastCheck = deps.now()
-      if (!(await reconcile(customer.email, gen, reason === 'sign-in'))) return
-      if (active(customer.email, gen)) watchFor(customer.email, gen)
+    start(reason: StartReason): Promise<void> {
+      if (reason === 'back' && stopWatching !== null && deps.now() - lastCheck < RECHECK_MS) return running
+      running = run()
+      return running
     },
-    /** Signed out or switched off: stop, and forget the last match (signing in again starts over). */
-    stop(): void {
-      generation++
-      stopWatching?.()
-      stopWatching = null
-      if (timer !== null) deps.clearTimer(timer)
-      timer = null
-      latest = null
-      deps.setState(null)
+    /** Resolves once the latest start has finished (worked or not). */
+    settled(): Promise<void> {
+      return running
     },
+    /** Signed out or switched off: stop. */
+    stop,
     /** Saves now anything still waiting (the app going to the background). */
-    async flush(): Promise<void> {
-      const customer = deps.customer()
-      if (!customer || !latest || timer === null) return
-      deps.clearTimer(timer)
-      timer = null
-      await push(customer.email, generation)
-    },
+    flush,
+  }
+
+  async function run(): Promise<void> {
+    const gen = ++generation
+    stopWatching?.()
+    stopWatching = null
+    if (timer !== null) deps.clearTimer(timer)
+    timer = null
+    latest = null
+    const customer = deps.customer()
+    if (!customer || !deps.enabled()) return
+    const state = deps.getState()
+    if (state && state.email !== customer.email) deps.setState(null)
+    lastCheck = deps.now()
+    if (!(await reconcile(customer.email, gen))) return
+    if (active(customer.email, gen)) watchFor(customer.email, gen)
+  }
+
+  /**
+   * Signed out or switched off: stop. The last match is kept, so the same customer signing in again on this phone
+   * gets the side that changed (not the account outright); another customer starts over.
+   */
+  function stop(): void {
+    generation++
+    stopWatching?.()
+    stopWatching = null
+    if (timer !== null) deps.clearTimer(timer)
+    timer = null
+    latest = null
+  }
+
+  async function flush(): Promise<void> {
+    const customer = deps.customer()
+    if (!customer || !latest || timer === null) return
+    deps.clearTimer(timer)
+    timer = null
+    await push(customer.email, generation)
   }
 }
 
@@ -429,7 +451,29 @@ function writeState(state: SyncState | null): void {
 
 let sync: ReturnType<typeof createAccountSync> | null = null
 
-/** From App when the app opens (store builds): keeps the phone and the account in line while the switch is on. */
+/**
+ * Whether the current terms have been accepted on this phone (from App, whenever the settings change). Until they
+ * are, the phone never saves to the account (the terms are what say it does); the account can still be restored onto
+ * a new phone, since that is the customer's own data coming back.
+ */
+let consent = false
+
+export function setAccountSyncConsent(accepted: boolean): void {
+  if (accepted === consent) return
+  consent = accepted
+  if (accepted && sync) void sync.start('open')
+}
+
+/** Resolves once the sync's latest start (after a sign-in, say) has finished, or after `timeoutMs`. */
+export function accountSyncSettled(timeoutMs: number): Promise<void> {
+  if (!sync) return Promise.resolve()
+  return Promise.race([sync.settled(), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))])
+}
+
+/**
+ * From App once the settings have loaded (store builds), before the sign-in onboarding, so a sign-in there brings the
+ * account's data down before the app decides what to show: keeps the phone and the account in line.
+ */
 export function startAccountSync(): void {
   if (!ACCOUNT_SYNC_AVAILABLE || sync) return
   startTimingChanges()
@@ -446,6 +490,7 @@ export function startAccountSync(): void {
     setState: writeState,
     customer: currentStoreCustomer,
     enabled: accountSyncOn,
+    canUpload: () => consent,
     now: () => Date.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

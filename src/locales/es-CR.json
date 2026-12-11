@@ -429,7 +429,7 @@
     "progressLabel": "Paso {{step}} de {{total}}",
     "howItWorks": {
       "title": "Así funciona {{appName}}",
-      "subtitle": "Tus datos se guardan en este dispositivo — así es cada parte de la app.",
+      "subtitle": "Tus datos se guardan en este dispositivo y en tu cuenta de la tienda — así es cada parte de la app.",
       "homeTitle": "Inicio",
       "homeBody": "Tu próxima dosis con registro en un toque, más alertas de viales y atajos.",
       "trackTitle": "Registro",
@@ -1179,7 +1179,8 @@
     "recoverSent": "Si existe una cuenta con ese correo, te mandamos un enlace seguro para cambiar la contraseña.",
     "recoverFailed": "No se pudo mandar el correo. Probá de nuevo en un rato.",
     "backToSignIn": "Volver a entrar",
-    "checkFailed": "La verificación de seguridad no cargó acá. Revisá tu conexión, o usá el sitio web de la tienda."
+    "checkFailed": "La verificación de seguridad no cargó acá. Revisá tu conexión, o usá el sitio web de la tienda.",
+    "googleFailed": "No se pudo entrar con Google en este momento. Probá de nuevo, o usá tu correo."
   },
   "orders": {
     "loading": "Cargando tus pedidos…",

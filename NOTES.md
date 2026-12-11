@@ -3259,8 +3259,11 @@ the phone gets `deleted_at` set (no sign customers may delete rows). ASSUMED: th
 
 - **The switch:** "Save my data to my account", on by default, in Settings' account card and on the sign-in form.
   Turning it off stops syncing. Signing out keeps the phone's data.
-- **Signing in** (or turning the switch on): if the account has tracking data, it replaces the phone's. If not, the
-  phone's data is saved to the account.
+- **Signing in on a phone that never matched this account** (or turning the switch on there): if the account has
+  tracking data, it replaces the phone's. If not, the phone's data is saved to the account. The same customer signing
+  in again on this phone gets the "comes back" rule below instead (11 December 2026).
+- **Before the current terms are accepted on the phone,** nothing is saved to the account; its data can still come
+  down (11 December 2026).
 - **While signed in:** each change is saved about 3 seconds later.
 - **When the app opens or comes back** (at most once a minute): whichever side changed since they last matched wins.
   If both changed, the newer one wins (the newest row's `updated_at` against the phone's last change). The account wins a tie.
@@ -3275,3 +3278,39 @@ service role. Not confirmed yet, because each needs a signed-in customer:
 - that customers may insert and update their own rows (row-level security);
 - the collection names and the settings row's id;
 - that UPD's table has the same unique key (only its column names were checked).
+
+## The whole app behind the store sign-in, with the client's onboarding (11 December 2026, on `staging`)
+
+The client asked for both apps to be fully behind the store login, with a new onboarding copied from their two
+designs (UPD in English, Peptides CR in Spanish). Wherever the build can sign in (`STORE_SIGN_IN`: the store on, and
+the Supabase address and key set), nothing in the app shows until the customer is signed in. Builds without them work
+as before.
+
+- **Signed out:** the onboarding (`src/components/welcome/`, words in `src/content/welcome.ts`). It has 4 slides to
+  swipe or tap through, with Skip at the top. Then a sheet: "Continue with Google", or email and password. Layout,
+  text, Lucide icons and GSAP animations are the designs'. It is loaded on its own (`React.lazy`), with GSAP and the two
+  fonts (Archivo Black, DM Sans, from `@fontsource`, OFL).
+- **Changed from the designs, on purpose:**
+  - Creating an account asks what the store requires: full name, the password twice (12 characters at least), the
+    age and research-use box, and the Turnstile check. It then says to confirm the email.
+  - Log in has "Forgot password?", and PCR's captcha.
+  - The fourth slide's "Restock alerts" (the app has none) is "Dose reminders".
+  - The welcome card shows the customer's real store credit from the rewards endpoint, not a fixed $10. With no
+    credit, it says "Welcome".
+- **The welcome card** shows once, at the first sign-in of a new account (`justSignedUp` in
+  `src/lib/store/session.ts`). A new account is either one made in the last 10 minutes (Google makes it on the spot),
+  or the email last signed up for in the app (however long the email confirmation took).
+- **After signing in,** the app waits up to 10 seconds for the account's data to come down. It then decides from the
+  settings: the setup wizard on a phone that never finished it, re-accepting changed terms, or straight in. So a
+  returning customer on a new phone skips the wizard. "Start shopping" on the welcome card opens the Shop when nothing
+  needs setting up first.
+- **Signing out** (Settings, or the session ending elsewhere) goes back to the onboarding. The session stays on the
+  phone otherwise, so the onboarding shows only the first time or after signing out. Customers who used the app
+  without an account see it once, sign in or sign up, and their phone's data goes up to the new account (after they
+  accept the new terms).
+- **Google:** Supabase's standard PKCE redirect. The app goes to Google, then comes back to `/?code=…`, which
+  `finishGoogleSignIn` swaps for a session before the app decides what to show. Each store's Supabase project must
+  have the Google provider switched on, and the app's addresses in its redirect allow list (steps given to the client).
+  Not tried yet in an app installed to the home screen; if it fails there, the fallback is Google's own sign-in button.
+- **Terms:** they now say an account is required, mentioning Google. No new `LEGAL_VERSION` (7 and 8 had only been on
+  staging).

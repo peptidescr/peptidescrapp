@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
+import { Loader2 } from 'lucide-react'
 import { APP_BAR_HEIGHT, AppBar } from './components/AppBar'
 import { TabBar } from './components/TabBar'
 import { Toaster } from './components/ui/sonner'
@@ -24,12 +25,20 @@ import {
   type Tab,
   type TrackSegment,
 } from './lib/pages'
-import { db, ensureCompoundsSeeded, ensureSettingsRow } from './lib/db'
+import { db, ensureCompoundsSeeded, ensureSettingsRow, SETTINGS_ID, type Settings } from './lib/db'
 import { migrateLegacySyringeData } from './lib/migrations'
 import { useCustomCompoundsLoaded } from './lib/customCompounds'
 import { checkLastOrderPaid } from './lib/shop/useOrderPaid'
-import { currentStoreCustomer, startStoreSession } from './lib/store/session'
-import { startAccountSync } from './lib/store/accountSync'
+import {
+  currentStoreCustomer,
+  finishGoogleSignIn,
+  forgetJustSignedUp,
+  justSignedUp,
+  startStoreSession,
+  STORE_SIGN_IN,
+  useStoreCustomer,
+} from './lib/store/session'
+import { accountSyncSettled, setAccountSyncConsent, startAccountSync } from './lib/store/accountSync'
 import { refreshStoreRewards, startStoreRewards } from './lib/store/storeRewards'
 import { startStoreCatalogueRefresh, syncStoreCatalogue, useStoreCompoundsLoaded } from './lib/storeCatalogue'
 import { DEFAULT_LOCALE, toSupportedLocale } from './i18n'
@@ -51,9 +60,42 @@ import { TodayView } from './screens/TodayView'
 import { ToolsScreen } from './screens/ToolsScreen'
 import { TrackScreen } from './screens/TrackScreen'
 
-type Gate = 'loading' | 'onboarding' | 'legalReaccept' | 'app'
+/**
+ * 'signin': signed out, so the sign-in onboarding (src/components/welcome). 'greeting': the welcome screen after a
+ * sign-up. 'syncing': just signed in, the account's data coming down before deciding what's next.
+ */
+type Gate = 'loading' | 'signin' | 'greeting' | 'syncing' | 'onboarding' | 'legalReaccept' | 'app'
 
 const STORE_ENABLED = BRAND.features.store
+
+/**
+ * The whole app is behind the store sign-in (December 2026) wherever the build can sign in. The onboarding is loaded
+ * on its own, so its animation library and fonts never weigh on the app.
+ */
+const SIGN_IN_REQUIRED = STORE_SIGN_IN
+const WelcomeOnboarding = lazy(() => import('./components/welcome/WelcomeOnboarding'))
+/** After a sign-in, how long to wait for the account's data before going on with the phone's. */
+const SYNC_WAIT_MS = 10_000
+
+/**
+ * Where the settings send someone: the setup wizard (never finished on this phone), re-accepting changed terms, or
+ * the app. Two separate questions used to be conflated into one comparison (`legalAcceptedVersion !== LEGAL_VERSION`,
+ * treated as "needs onboarding"): whether onboarding has ever finished, and whether the accepted legal version is
+ * current. Bumping LEGAL_VERSION for a wording fix shouldn't re-run the whole wizard for someone who already did it;
+ * it should just ask them to re-accept. `onboardingCompletedAt` (set once, by the wizard's own completion) answers the
+ * first question; `legalAcceptedVersion` only the second.
+ */
+function gateFor(settings: Settings): 'onboarding' | 'legalReaccept' | 'app' {
+  const alreadyOnboardedBeforeThisFlagExisted = !settings.onboardingCompletedAt && settings.legalAcceptedVersion === LEGAL_VERSION
+  if (alreadyOnboardedBeforeThisFlagExisted) {
+    // Backfill so this branch is only ever taken once per install.
+    void updateSettings({ onboardingCompletedAt: new Date().toISOString() })
+    return 'app'
+  }
+  if (!settings.onboardingCompletedAt) return 'onboarding'
+  if (settings.legalAcceptedVersion !== LEGAL_VERSION) return 'legalReaccept'
+  return 'app'
+}
 
 /**
  * The pages to start on. Normally just Home; a cold start from a tapped
@@ -173,45 +215,79 @@ function App() {
     navigate(tabPage(next, trackSegment.current))
   }
 
-  // Two separate questions used to be conflated into one comparison
-  // (`legalAcceptedVersion !== LEGAL_VERSION`, treated as "needs onboarding"):
-  // whether onboarding has ever finished, and whether the accepted legal
-  // version is current. They're different — bumping LEGAL_VERSION for a
-  // wording fix shouldn't re-run the whole wizard (language, install,
-  // notifications, first protocol) for someone who already did all of that,
-  // it should just ask them to re-accept. `onboardingCompletedAt` (set once,
-  // by the wizard's own completion) answers the first question;
-  // `legalAcceptedVersion` still answers only the second, which is all it
-  // ever should have meant.
-  //
-  // Deliberately NOT recomputed from `settings` on every render — the wizard
-  // writes `legalAcceptedVersion` partway through (the disclaimer step), and
-  // a live derivation would flip the gate and unmount the wizard before the
-  // remaining steps ran. Computed once from the first settings load, then
-  // only ever changed by an explicit callback below.
+  // The gate (see gateFor) is deliberately NOT recomputed from `settings` on
+  // every render — the wizard writes `legalAcceptedVersion` partway through
+  // (the disclaimer step), and a live derivation would flip the gate and
+  // unmount the wizard before the remaining steps ran. Computed once from the
+  // first settings load (or after a sign-in), then only ever changed by an
+  // explicit callback below.
   //
   // Also waits for the user's custom compounds and the last-synced store
   // catalogue to load into memory (src/lib/customCompounds.ts,
   // src/lib/storeCatalogue.ts), so no screen ever renders a compound by its
-  // id, or flashes a built-in name before the store's.
+  // id, or flashes a built-in name before the store's; and, when the app
+  // opens from Google's sign-in, for that sign-in to finish.
   const customCompoundsLoaded = useCustomCompoundsLoaded()
   const storeCompoundsLoaded = useStoreCompoundsLoaded()
+  const customer = useStoreCustomer()
+  const [googleWaiting, setGoogleWaiting] = useState(() => SIGN_IN_REQUIRED && finishGoogleSignIn() !== null)
+  const [googleProblem, setGoogleProblem] = useState<string | null>(null)
   const [gate, setGate] = useState<Gate>('loading')
-  if (settings && customCompoundsLoaded && storeCompoundsLoaded && gate === 'loading') {
-    const alreadyOnboardedBeforeThisFlagExisted =
-      !settings.onboardingCompletedAt && settings.legalAcceptedVersion === LEGAL_VERSION
-    if (alreadyOnboardedBeforeThisFlagExisted) {
-      // Backfill so this branch is only ever taken once per install.
-      void updateSettings({ onboardingCompletedAt: new Date().toISOString() })
-      setGate('app')
-    } else if (!settings.onboardingCompletedAt) {
-      setGate('onboarding')
-    } else if (settings.legalAcceptedVersion !== LEGAL_VERSION) {
-      setGate('legalReaccept')
-    } else {
-      setGate('app')
-    }
+  if (settings && customCompoundsLoaded && storeCompoundsLoaded && !googleWaiting && gate === 'loading') {
+    // Signed out: the sign-in onboarding. Back from Google signed in counts as a sign-in (handled below).
+    setGate(SIGN_IN_REQUIRED && (!customer || finishGoogleSignIn() !== null) ? 'signin' : gateFor(settings))
   }
+
+  // Back from Google's sign-in: the code is swapped for a session (src/lib/store/session.ts).
+  useEffect(() => {
+    const pending = SIGN_IN_REQUIRED ? finishGoogleSignIn() : null
+    if (!pending) return
+    let live = true
+    void pending.then((result) => {
+      if (!live) return
+      if (result === 'failed') setGoogleProblem(t('signIn.googleFailed'))
+      else if (result === 'offline') setGoogleProblem(t('signIn.problem.offline'))
+      setGoogleWaiting(false)
+    })
+    return () => {
+      live = false
+    }
+  }, [t])
+
+  // Signing in moves on: the welcome screen after a sign-up, otherwise the account's data first. Signing out (here or
+  // elsewhere, such as a changed password) goes back to the sign-in onboarding.
+  const [toShop, setToShop] = useState(false)
+  if (SIGN_IN_REQUIRED && gate === 'signin' && customer) {
+    setGate(justSignedUp() ? 'greeting' : 'syncing')
+  } else if (SIGN_IN_REQUIRED && !customer && gate !== 'loading' && gate !== 'signin') {
+    setToShop(false)
+    setPages([HOME])
+    setGate('signin')
+  }
+  // The welcome screen shows once per sign-up.
+  useEffect(() => {
+    if (gate === 'greeting') forgetJustSignedUp()
+  }, [gate])
+
+  // Just signed in: wait (a few seconds at most) for the account's data to come down, so a new phone gets the
+  // customer's settings and protocols back and skips the setup wizard, then decide from the settings as they are now.
+  useEffect(() => {
+    if (gate !== 'syncing') return
+    let live = true
+    void accountSyncSettled(SYNC_WAIT_MS)
+      .then(() => db.settings.get(SETTINGS_ID))
+      .then((row) => {
+        if (!live) return
+        const next = row ? gateFor(row) : 'onboarding'
+        // From the welcome screen's "Start shopping": the shop, when nothing needs setting up first.
+        if (next === 'app' && toShop) setPages([HOME, reachablePage(tabPage('shop'), STORE_ENABLED)])
+        setToShop(false)
+        setGate(next)
+      })
+    return () => {
+      live = false
+    }
+  }, [gate, toShop])
 
   // Runs once per app open: seed the built-in compound catalogue, then
   // refresh the brand's store catalogue over it (after, so the seed can't
@@ -232,8 +308,24 @@ function App() {
     }
     void maybeCreateDailySnapshot()
     void db.protocols.toArray().then((protocols) => scheduleUpcomingReminders(protocols))
+    if (STORE_ENABLED) {
+      // A store sign-in kept on this phone is refreshed (src/lib/store/session.ts), and its rewards read
+      // (src/lib/store/storeRewards.ts), now and at each sign-in; before the gate opens, since signing in comes first.
+      startStoreSession()
+      startStoreRewards(currentStoreCustomer())
+    }
     return startStoreCatalogueRefresh()
   }, [])
+
+  // While signed in, the phone's tracking data is kept in the store account (src/lib/store/accountSync.ts). Started
+  // once the settings have loaded, so it knows whether the current terms (which say so) have been accepted on this
+  // phone; until they are, the account's data can come down but nothing goes up.
+  const termsAccepted = settings ? settings.legalAcceptedVersion === LEGAL_VERSION : null
+  useEffect(() => {
+    if (termsAccepted === null || !STORE_ENABLED) return
+    setAccountSyncConsent(termsAccepted)
+    startAccountSync()
+  }, [termsAccepted])
 
   // Dose reminders: checks on a timer and whenever the app comes back to the
   // foreground, and fires a notification for anything that has just come due.
@@ -249,12 +341,7 @@ function App() {
   // comes back, wherever the order appears; see src/lib/shop/useOrderPaid.ts.
   useEffect(() => {
     if (!appOpen || !STORE_ENABLED) return
-    // A store sign-in kept on this phone is refreshed (src/lib/store/session.ts), and its rewards read
-    // (src/lib/store/storeRewards.ts): now, and each time the app comes back.
-    startStoreSession()
-    startStoreRewards(currentStoreCustomer())
-    // While signed in, the phone's tracking data is saved to the store account (src/lib/store/accountSync.ts).
-    startAccountSync()
+    // The rewards are read again each time the app comes back.
     void checkLastOrderPaid()
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
@@ -297,6 +384,29 @@ function App() {
 
   if (gate === 'loading') {
     return <div className="min-h-dvh bg-background" />
+  }
+
+  if (gate === 'syncing') {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background" role="status" aria-label={t('common.loading')}>
+        <Loader2 className="size-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (gate === 'signin' || gate === 'greeting') {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+        <WelcomeOnboarding
+          mode={gate === 'greeting' ? 'greeting' : 'intro'}
+          googleProblem={googleProblem}
+          onContinue={() => {
+            setToShop(true)
+            setGate('syncing')
+          }}
+        />
+      </Suspense>
+    )
   }
 
   if (gate === 'onboarding') {

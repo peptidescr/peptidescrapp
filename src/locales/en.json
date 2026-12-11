@@ -429,7 +429,7 @@
     "progressLabel": "Step {{step}} of {{total}}",
     "howItWorks": {
       "title": "How {{appName}} works",
-      "subtitle": "Your data is kept on this device — here's what each part does.",
+      "subtitle": "Your data is kept on this device and in your store account — here's what each part does.",
       "homeTitle": "Home",
       "homeBody": "Your next dose with one-tap logging, plus vial alerts and shortcuts.",
       "trackTitle": "Track",
@@ -1179,7 +1179,8 @@
     "recoverSent": "If an account exists for that email, a secure reset link has been sent.",
     "recoverFailed": "The reset email couldn’t be sent. Try again in a moment.",
     "backToSignIn": "Back to sign in",
-    "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website."
+    "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website.",
+    "googleFailed": "Couldn’t sign in with Google just now. Try again, or use your email."
   },
   "orders": {
     "loading": "Loading your orders…",

@@ -377,7 +377,8 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           // App shell + local assets only — no network calls after load.
-          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          // The sign-in onboarding's logo is a JPEG on Peptides CR (the client's design): kept for offline too.
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}', 'brand/onboarding-logo.jpg'],
           // The promotions page is for one person and always loaded fresh (adminPromotionsPage).
           globIgnores: ['admin/**'],
           navigateFallback: '/index.html',

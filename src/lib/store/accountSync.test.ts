@@ -32,6 +32,8 @@ interface Setup {
   phoneChangedAt?: string | null
   readFails?: boolean
   restoreFails?: boolean
+  /** Whether the current terms are accepted on the phone (default yes). */
+  consent?: boolean
 }
 
 /** A phone, an account and a clock, all in memory. */
@@ -42,6 +44,7 @@ function setup(opts: Setup = {}) {
   let changedAt = opts.phoneChangedAt ?? null
   let customer: StoreCustomer | null = { email: EMAIL }
   let enabled = true
+  let consent = opts.consent ?? true
   let watcher: ((data: AccountData) => void) | null = null
   let now = 1_000_000
   const timers = new Map<number, () => void>()
@@ -88,6 +91,7 @@ function setup(opts: Setup = {}) {
     },
     customer: () => customer,
     enabled: () => enabled,
+    canUpload: () => consent,
     now: () => now,
     setTimer(fn) {
       const id = nextTimer++
@@ -138,6 +142,12 @@ function setup(opts: Setup = {}) {
     },
     signOut() {
       customer = null
+    },
+    signIn() {
+      customer = { email: EMAIL }
+    },
+    setConsent(on: boolean) {
+      consent = on
     },
     setEnabled(on: boolean) {
       enabled = on
@@ -224,6 +234,41 @@ describe('signing in', () => {
     expect(t.writes).toHaveLength(0)
     expect(t.watching).toBe(false)
   })
+
+  it('the same customer signing in again on this phone: the side that changed wins, not the account outright', async () => {
+    const base = withWeight(90000)
+    const t = setup({ phone: withWeight(89000), account: { data: base, savedAt: '2026-12-10T09:00:00.000Z' }, state: matched(base), phoneChangedAt: '2026-12-10T08:00:00.000Z' })
+    await t.sync.start('sign-in')
+    expect(t.account?.data).toEqual(withWeight(89000))
+    expect(t.restores).toHaveLength(0)
+  })
+
+  it('settled() resolves once the sign-in has finished', async () => {
+    const t = setup({ account: { data: withWeight(80000), savedAt: null } })
+    void t.sync.start('sign-in')
+    await t.sync.settled()
+    expect(t.phone).toEqual(withWeight(80000))
+  })
+})
+
+describe('before the current terms are accepted on the phone', () => {
+  it('nothing goes up; once they are, the phone saves', async () => {
+    const t = setup({ phone: withWeight(90000), consent: false })
+    await t.sync.start('sign-in')
+    expect(t.writes).toHaveLength(0)
+    expect(t.watching).toBe(false)
+    t.setConsent(true)
+    await t.sync.start('open')
+    expect(t.writes).toEqual([{ data: withWeight(90000), savedAt: expect.any(String) }])
+    expect(t.watching).toBe(true)
+  })
+
+  it("the account's data still comes down onto a new phone", async () => {
+    const t = setup({ account: { data: withWeight(80000), savedAt: null }, consent: false })
+    await t.sync.start('sign-in')
+    expect(t.phone).toEqual(withWeight(80000))
+    expect(t.writes).toHaveLength(0)
+  })
 })
 
 describe('while signed in', () => {
@@ -250,7 +295,7 @@ describe('while signed in', () => {
     expect(t.account?.data).toEqual(withWeight(89000))
   })
 
-  it('stops on sign-out, and a change after the switch is turned off is dropped', async () => {
+  it('stops on sign-out, keeping the last match; a change after the switch is turned off is dropped', async () => {
     const t = setup({ phone: withWeight(90000) })
     await t.sync.start('sign-in')
     t.edit(withWeight(89000))
@@ -259,8 +304,20 @@ describe('while signed in', () => {
     expect(t.writes).toHaveLength(1)
     t.signOut()
     t.sync.stop()
-    expect(t.state).toBeNull()
+    expect(t.state).toEqual(matched(withWeight(90000)))
     expect(t.watching).toBe(false)
+  })
+
+  it('signing in again after a sign-out picks up the change made in between', async () => {
+    const t = setup({ phone: withWeight(90000) })
+    await t.sync.start('sign-in')
+    t.signOut()
+    t.sync.stop()
+    t.edit(withWeight(89000), '2026-12-10T12:00:00.000Z')
+    t.signIn()
+    await t.sync.start('sign-in')
+    expect(t.account?.data).toEqual(withWeight(89000))
+    expect(t.restores).toHaveLength(0)
   })
 
   it('does nothing when the switch is off', async () => {
