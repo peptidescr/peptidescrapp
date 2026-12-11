@@ -29,6 +29,7 @@ import { migrateLegacySyringeData } from './lib/migrations'
 import { useCustomCompoundsLoaded } from './lib/customCompounds'
 import { checkLastOrderPaid } from './lib/shop/useOrderPaid'
 import { currentStoreCustomer, startStoreSession } from './lib/store/session'
+import { startAccountSync } from './lib/store/accountSync'
 import { refreshStoreRewards, startStoreRewards } from './lib/store/storeRewards'
 import { startStoreCatalogueRefresh, syncStoreCatalogue, useStoreCompoundsLoaded } from './lib/storeCatalogue'
 import { DEFAULT_LOCALE, toSupportedLocale } from './i18n'
@@ -252,6 +253,8 @@ function App() {
     // (src/lib/store/storeRewards.ts): now, and each time the app comes back.
     startStoreSession()
     startStoreRewards(currentStoreCustomer())
+    // While signed in, the phone's tracking data is saved to the store account (src/lib/store/accountSync.ts).
+    startAccountSync()
     void checkLastOrderPaid()
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return

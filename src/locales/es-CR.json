@@ -429,7 +429,7 @@
     "progressLabel": "Paso {{step}} de {{total}}",
     "howItWorks": {
       "title": "Así funciona {{appName}}",
-      "subtitle": "Todo queda en este dispositivo — así es cada parte de la app.",
+      "subtitle": "Tus datos se guardan en este dispositivo — así es cada parte de la app.",
       "homeTitle": "Inicio",
       "homeBody": "Tu próxima dosis con registro en un toque, más alertas de viales y atajos.",
       "trackTitle": "Registro",
@@ -930,7 +930,9 @@
     "signOut": "Cerrar sesión",
     "comingSoon": "Pronto vas a poder entrar con tu cuenta de {{store}}.",
     "signedIn": "Sesión iniciada",
-    "signInBody": "Entrá con el correo y la contraseña que usás en el sitio web de {{store}}."
+    "signInBody": "Entrá con el correo y la contraseña que usás en el sitio web de {{store}}.",
+    "sync": "Guardar mis datos en mi cuenta",
+    "syncHint": "Tus protocolos, dosis, resultados y ajustes se guardan en tu cuenta de {{store}} cada vez que cambian. Al iniciar sesión vuelve lo guardado ahí, en lugar de lo que hay en este teléfono."
   },
   "bacCard": {
     "badge": "BAC",

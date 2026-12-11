@@ -3245,3 +3245,30 @@ continuing a long send to the end. **Not checked:** a real push to a phone, and 
 local emulation only).
 
 **In Netlify (user):** add `PROMO_ADMIN_PASSWORD` on each site (staging first), then open `/admin/promotions/`.
+
+## Tracking data saved to the store account (10 December 2026, on `staging`)
+
+Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (`id`, `user_id`, `data`,
+`created_at`, `updated_at`, `deleted_at`), one row per customer. `data` holds the JSON given to the store's developer
+(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings) plus `savedAt`. Code:
+`src/lib/store/accountSync.ts` (the rules) and `src/lib/store/accountData.ts` (the table).
+
+- **The switch:** "Save my data to my account", on by default, in Settings' account card and on the sign-in form.
+  Turning it off stops syncing. Signing out keeps the phone's data.
+- **Signing in** (or turning the switch on): if the account has tracking data, it replaces the phone's. If not, the
+  phone's data is saved to the account.
+- **While signed in:** each change is saved about 3 seconds later.
+- **When the app opens or comes back** (at most once a minute): whichever side changed since they last matched wins.
+  If both changed, the newer one wins (`savedAt` against the phone's last change). The account wins a tie.
+- **Nothing is merged.** Before the phone's data is replaced, a copy goes into the local snapshots. There's no restore
+  button for those yet.
+- **Checks:** incoming data passes the backup checks (`parseBackup`) first. If it fails them, or the account can't be
+  read, nothing changes on either side.
+- **Terms:** rewritten in both languages; `LEGAL_VERSION` bumped (Peptides CR 7, UPD 8).
+
+The table's columns were found with the public key on 10 December 2026; Supabase lists the full schema only to the
+service role. Not confirmed yet, because each needs a signed-in customer:
+- that customers may insert and update their own row (row-level security);
+- whether `user_id` is unique;
+- whether `data` is jsonb;
+- whether Peptides CR's project has the table.

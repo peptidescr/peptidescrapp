@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
 import { TurnstileWidget } from './Turnstile'
+import { AccountSyncSwitch } from './AccountSyncSwitch'
 import {
   IN_APP_ACCOUNT_FORMS,
   MIN_PASSWORD,
@@ -130,6 +131,7 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
           }}
         />
       </label>
+      <AccountSyncSwitch />
       {captcha && <TurnstileWidget action="login" onToken={setToken} resetKey={resetKey} />}
       {problem && <Problem>{t(`signIn.problem.${problem}`, { store: BRAND.store.name })}</Problem>}
       <Button type="submit" fullWidth disabled={!canSend}>
