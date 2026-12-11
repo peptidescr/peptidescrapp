@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { accountSavedFromRow } from './accountData'
+import { accountSavedFromRows, COLLECTIONS } from './accountData'
 
 const weight = { id: 'w1', measuredAt: '2026-12-08T13:00:00.000Z', grams: 92400, createdAt: '2026-12-08T13:00:00.000Z' }
 
-describe('accountSavedFromRow', () => {
-  it('reads the data column, and its savedAt', () => {
-    const row = { data: { weights: [weight], settings: { locale: 'en', syringeType: 'U-100' }, savedAt: '2026-12-10T09:00:00.000Z' }, updated_at: '2026-12-10T10:00:00+00:00' }
-    expect(accountSavedFromRow(row)).toEqual({
+describe('accountSavedFromRows', () => {
+  it('uses the JSON keys as collection names', () => {
+    expect(COLLECTIONS).toEqual(['protocols', 'doseLogs', 'vials', 'weights', 'checkIns', 'userTemplates', 'customCompounds', 'settings'])
+  })
+
+  it('builds the data from one row per collection, saved at the newest row', () => {
+    const rows = [
+      { collection: 'weights', data: [weight], updated_at: '2026-12-10T09:00:00+00:00' },
+      { collection: 'settings', data: { locale: 'en', syringeType: 'U-100' }, updated_at: '2026-12-10T10:00:00+00:00' },
+    ]
+    expect(accountSavedFromRows(rows)).toEqual({
       data: {
         protocols: [],
         doseLogs: [],
@@ -17,21 +24,26 @@ describe('accountSavedFromRow', () => {
         customCompounds: [],
         settings: { locale: 'en', syringeType: 'U-100' },
       },
-      savedAt: '2026-12-10T09:00:00.000Z',
+      savedAt: '2026-12-10T10:00:00+00:00',
     })
   })
 
-  it('falls back to updated_at, and reads a data column kept as text', () => {
-    const saved = accountSavedFromRow({ data: JSON.stringify({ weights: [weight] }), updated_at: '2026-12-10T10:00:00+00:00' })
+  it('takes the newest row when a collection has two, and ignores unknown collections and bad shapes', () => {
+    const rows = [
+      { collection: 'weights', data: [], updated_at: '2026-12-09T00:00:00Z' },
+      { collection: 'weights', data: [weight], updated_at: '2026-12-10T00:00:00Z' },
+      { collection: 'somethingElse', data: [1], updated_at: '2026-12-11T00:00:00Z' },
+      { collection: 'protocols', data: 'x', updated_at: null },
+    ]
+    const saved = accountSavedFromRows(rows)
     expect(saved?.data.weights).toEqual([weight])
-    expect(saved?.data.settings).toBeNull()
-    expect(saved?.savedAt).toBe('2026-12-10T10:00:00+00:00')
+    expect(saved?.data.protocols).toEqual([])
+    expect(saved?.savedAt).toBe('2026-12-10T00:00:00Z')
   })
 
-  it('is null without a row or usable data; a non-list becomes empty', () => {
-    expect(accountSavedFromRow(undefined)).toBeNull()
-    expect(accountSavedFromRow({ data: null })).toBeNull()
-    expect(accountSavedFromRow({ data: 'not json' })).toBeNull()
-    expect(accountSavedFromRow({ data: { protocols: 'x' } })?.data.protocols).toEqual([])
+  it('is null without rows', () => {
+    expect(accountSavedFromRows([])).toBeNull()
+    expect(accountSavedFromRows(null)).toBeNull()
+    expect(accountSavedFromRows([{ collection: 'nope', data: [] }])).toBeNull()
   })
 })

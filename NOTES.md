@@ -3248,9 +3248,11 @@ local emulation only).
 
 ## Tracking data saved to the store account (10 December 2026, on `staging`)
 
-Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (`id`, `user_id`, `data`,
-`created_at`, `updated_at`, `deleted_at`), one row per customer. `data` holds the JSON given to the store's developer
-(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings) plus `savedAt`. Code:
+Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (`id`, `user_id`,
+`collection`, `data`, `created_at`, `updated_at`, `deleted_at`), one row per customer per collection. `data` holds
+that collection's JSON. ASSUMED: the collection names are the keys of the JSON given to the store's developer
+(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings). `updated_at` is set to when
+the phone's data last changed. Only changed collections are sent. Code:
 `src/lib/store/accountSync.ts` (the rules) and `src/lib/store/accountData.ts` (the table).
 
 - **The switch:** "Save my data to my account", on by default, in Settings' account card and on the sign-in form.
@@ -3259,7 +3261,7 @@ Signed-in customers' tracking data is kept in the store's Supabase, table `app_u
   phone's data is saved to the account.
 - **While signed in:** each change is saved about 3 seconds later.
 - **When the app opens or comes back** (at most once a minute): whichever side changed since they last matched wins.
-  If both changed, the newer one wins (`savedAt` against the phone's last change). The account wins a tie.
+  If both changed, the newer one wins (the newest row's `updated_at` against the phone's last change). The account wins a tie.
 - **Nothing is merged.** Before the phone's data is replaced, a copy goes into the local snapshots. There's no restore
   button for those yet.
 - **Checks:** incoming data passes the backup checks (`parseBackup`) first. If it fails them, or the account can't be
@@ -3269,6 +3271,6 @@ Signed-in customers' tracking data is kept in the store's Supabase, table `app_u
 The table's columns were found with the public key on 10 December 2026; Supabase lists the full schema only to the
 service role. Not confirmed yet, because each needs a signed-in customer:
 - that customers may insert and update their own row (row-level security);
-- whether `user_id` is unique;
-- whether `data` is jsonb;
+- whether (`user_id`, `collection`) is unique (without it, rows are updated one by one);
+- the collection names;
 - whether Peptides CR's project has the table.
