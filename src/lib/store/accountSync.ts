@@ -29,6 +29,7 @@ import { BACKUP_VERSION } from '../backupValidation'
 import { backupToJson, buildBackupPayload, importBackupPayload } from '../backup'
 import { db, SETTINGS_ID, type Settings } from '../db'
 import {
+  recordId,
   supabaseAccountRemote,
   type AccountData,
   type AccountRemote,
@@ -138,7 +139,16 @@ function canonical(value: unknown): string {
 
 /** A short fingerprint of the data, to tell whether it changed (cyrb53 over its canonical JSON). */
 export function fingerprint(data: AccountData): string {
-  const text = canonical(data)
+  // Lists in id order, so the phone's copy and the account's (rows come back in any order) read the same.
+  const ordered: Record<string, unknown> = { settings: data.settings }
+  for (const key of ['protocols', 'doseLogs', 'vials', 'weights', 'checkIns', 'userTemplates', 'customCompounds'] as const) {
+    ordered[key] = [...(data[key] as unknown[])].sort((a, b) => {
+      const x = recordId(key, a) ?? ''
+      const y = recordId(key, b) ?? ''
+      return x < y ? -1 : x > y ? 1 : 0
+    })
+  }
+  const text = canonical(ordered)
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
   for (let i = 0; i < text.length; i++) {

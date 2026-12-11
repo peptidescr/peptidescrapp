@@ -3248,11 +3248,13 @@ local emulation only).
 
 ## Tracking data saved to the store account (10 December 2026, on `staging`)
 
-Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (`id`, `user_id`,
-`collection`, `data`, `created_at`, `updated_at`, `deleted_at`), one row per customer per collection. `data` holds
-that collection's JSON. ASSUMED: the collection names are the keys of the JSON given to the store's developer
-(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings). `updated_at` is set to when
-the phone's data last changed. Only changed collections are sent. Code:
+Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (both projects): `id`
+(text, no default), `user_id`, `collection`, `data` (json), `created_at`, `updated_at`, `deleted_at`. The unique key
+is (`user_id`, `collection`, `id`), checked on Peptides CR's project. So it holds one row per record: `id` is the
+record's own id (a check-in's date; `settings` for the settings row) and `data` is the record. A record deleted on
+the phone gets `deleted_at` set (no sign customers may delete rows). ASSUMED: the collection names are the JSON's keys
+(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings), and the settings row's id.
+`updated_at` is set to when the phone's data last changed. Only changed records are sent. Code:
 `src/lib/store/accountSync.ts` (the rules) and `src/lib/store/accountData.ts` (the table).
 
 - **The switch:** "Save my data to my account", on by default, in Settings' account card and on the sign-in form.
@@ -3270,7 +3272,6 @@ the phone's data last changed. Only changed collections are sent. Code:
 
 The table's columns were found with the public key on 10 December 2026; Supabase lists the full schema only to the
 service role. Not confirmed yet, because each needs a signed-in customer:
-- that customers may insert and update their own row (row-level security);
-- whether (`user_id`, `collection`) is unique (without it, rows are updated one by one);
-- the collection names;
-- whether Peptides CR's project has the table.
+- that customers may insert and update their own rows (row-level security);
+- the collection names and the settings row's id;
+- that UPD's table has the same unique key (only its column names were checked).

@@ -1,49 +1,68 @@
 import { describe, expect, it } from 'vitest'
-import { accountSavedFromRows, COLLECTIONS } from './accountData'
+import type { AccountData } from './accountData'
+import { accountSavedFromRows, COLLECTIONS, recordId, rowsFromAccountData, SETTINGS_ROW_ID } from './accountData'
+import { fingerprint } from './accountSync'
 
-const weight = { id: 'w1', measuredAt: '2026-12-08T13:00:00.000Z', grams: 92400, createdAt: '2026-12-08T13:00:00.000Z' }
+const w1 = { id: 'w1', measuredAt: '2026-12-08T13:00:00.000Z', grams: 92400, createdAt: '2026-12-08T13:00:00.000Z' }
+const w2 = { id: 'w2', measuredAt: '2026-12-09T13:00:00.000Z', grams: 92000, createdAt: '2026-12-09T13:00:00.000Z' }
+const checkIn = { date: '2026-12-08', energy: 4, updatedAt: '2026-12-08T21:00:00.000Z' }
+const settings = { locale: 'en', syringeType: 'U-100' }
 
-describe('accountSavedFromRows', () => {
+const DATA = {
+  protocols: [],
+  doseLogs: [],
+  vials: [],
+  weights: [w1, w2],
+  checkIns: [checkIn],
+  userTemplates: [],
+  customCompounds: [],
+  settings,
+} as unknown as AccountData
+
+describe('rows', () => {
   it('uses the JSON keys as collection names', () => {
     expect(COLLECTIONS).toEqual(['protocols', 'doseLogs', 'vials', 'weights', 'checkIns', 'userTemplates', 'customCompounds', 'settings'])
   })
 
-  it('builds the data from one row per collection, saved at the newest row', () => {
-    const rows = [
-      { collection: 'weights', data: [weight], updated_at: '2026-12-10T09:00:00+00:00' },
-      { collection: 'settings', data: { locale: 'en', syringeType: 'U-100' }, updated_at: '2026-12-10T10:00:00+00:00' },
-    ]
-    expect(accountSavedFromRows(rows)).toEqual({
-      data: {
-        protocols: [],
-        doseLogs: [],
-        vials: [],
-        weights: [weight],
-        checkIns: [],
-        userTemplates: [],
-        customCompounds: [],
-        settings: { locale: 'en', syringeType: 'U-100' },
-      },
-      savedAt: '2026-12-10T10:00:00+00:00',
-    })
+  it('makes one row per record: check-ins by date, settings as one row', () => {
+    expect(recordId('checkIns', checkIn)).toBe('2026-12-08')
+    expect(recordId('weights', w1)).toBe('w1')
+    expect(recordId('weights', {})).toBeNull()
+    expect(rowsFromAccountData(DATA)).toEqual([
+      { collection: 'weights', id: 'w1', data: w1 },
+      { collection: 'weights', id: 'w2', data: w2 },
+      { collection: 'checkIns', id: '2026-12-08', data: checkIn },
+      { collection: 'settings', id: SETTINGS_ROW_ID, data: settings },
+    ])
   })
 
-  it('takes the newest row when a collection has two, and ignores unknown collections and bad shapes', () => {
+  it('reads the rows back into the same data, whatever their order', () => {
     const rows = [
-      { collection: 'weights', data: [], updated_at: '2026-12-09T00:00:00Z' },
-      { collection: 'weights', data: [weight], updated_at: '2026-12-10T00:00:00Z' },
-      { collection: 'somethingElse', data: [1], updated_at: '2026-12-11T00:00:00Z' },
-      { collection: 'protocols', data: 'x', updated_at: null },
+      { collection: 'settings', id: 'settings', data: settings, updated_at: '2026-12-10T08:00:00+00:00', deleted_at: null },
+      { collection: 'weights', id: 'w2', data: w2, updated_at: '2026-12-10T09:00:00+00:00', deleted_at: null },
+      { collection: 'checkIns', id: '2026-12-08', data: checkIn, updated_at: '2026-12-10T08:00:00+00:00', deleted_at: null },
+      { collection: 'weights', id: 'w1', data: w1, updated_at: '2026-12-10T08:00:00+00:00', deleted_at: null },
     ]
     const saved = accountSavedFromRows(rows)
-    expect(saved?.data.weights).toEqual([weight])
-    expect(saved?.data.protocols).toEqual([])
-    expect(saved?.savedAt).toBe('2026-12-10T00:00:00Z')
+    expect(saved?.data).toEqual(DATA)
+    expect(saved?.savedAt).toBe('2026-12-10T09:00:00+00:00')
+    expect(fingerprint(saved!.data)).toBe(fingerprint(DATA))
   })
 
-  it('is null without rows', () => {
+  it('leaves out deleted rows, but counts their time', () => {
+    const rows = [
+      { collection: 'weights', id: 'w1', data: w1, updated_at: '2026-12-10T08:00:00Z', deleted_at: null },
+      { collection: 'weights', id: 'w2', data: w2, updated_at: '2026-12-10T11:00:00Z', deleted_at: '2026-12-10T11:00:05Z' },
+    ]
+    const saved = accountSavedFromRows(rows)
+    expect(saved?.data.weights).toEqual([w1])
+    expect(saved?.savedAt).toBe('2026-12-10T11:00:00Z')
+  })
+
+  it('is null without live rows; unknown collections and bad shapes are skipped', () => {
     expect(accountSavedFromRows([])).toBeNull()
     expect(accountSavedFromRows(null)).toBeNull()
-    expect(accountSavedFromRows([{ collection: 'nope', data: [] }])).toBeNull()
+    expect(accountSavedFromRows([{ collection: 'weights', id: 'w1', data: w1, deleted_at: '2026-12-10T00:00:00Z' }])).toBeNull()
+    expect(accountSavedFromRows([{ collection: 'nope', id: 'x', data: {} }, { collection: 'weights', id: 'w1', data: 'x' }])).toBeNull()
   })
 })
