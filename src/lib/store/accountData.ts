@@ -149,10 +149,15 @@ const rowKey = (collection: string, id: string) => `${collection}\u0000${id}`
 /** What each live row held when last read or written, per customer, so a save sends only what changed. */
 const known = new Map<string, Map<string, string>>()
 
-function rememberRows(rows: unknown[]): Map<string, string> {
+/**
+ * The live rows a save compares against. Only the app's own collections: a row it doesn't know (another collection,
+ * written by something else) is never marked deleted.
+ */
+export function rememberRows(rows: unknown[]): Map<string, string> {
   const map = new Map<string, string>()
   for (const row of rows) {
-    if (!isRecord(row) || typeof row.id !== 'string' || typeof row.collection !== 'string') continue
+    if (!isRecord(row) || typeof row.id !== 'string' || !(COLLECTIONS as readonly unknown[]).includes(row.collection)) continue
+    if (typeof row.collection !== 'string') continue
     if (row.deleted_at !== null && row.deleted_at !== undefined) continue
     map.set(rowKey(row.collection, row.id), JSON.stringify(row.data))
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountData } from './accountData'
-import { accountSavedFromRows, COLLECTIONS, recordId, rowsFromAccountData, SETTINGS_ROW_ID } from './accountData'
+import { accountSavedFromRows, COLLECTIONS, recordId, rememberRows, rowsFromAccountData, SETTINGS_ROW_ID } from './accountData'
 import { fingerprint } from './accountSync'
 
 const w1 = { id: 'w1', measuredAt: '2026-12-08T13:00:00.000Z', grams: 92400, createdAt: '2026-12-08T13:00:00.000Z' }
@@ -64,5 +64,14 @@ describe('rows', () => {
     expect(accountSavedFromRows(null)).toBeNull()
     expect(accountSavedFromRows([{ collection: 'weights', id: 'w1', data: w1, deleted_at: '2026-12-10T00:00:00Z' }])).toBeNull()
     expect(accountSavedFromRows([{ collection: 'nope', id: 'x', data: {} }, { collection: 'weights', id: 'w1', data: 'x' }])).toBeNull()
+  })
+
+  it("compares saves only against the app's own live rows, so it never deletes another collection's rows", () => {
+    const remembered = rememberRows([
+      { collection: 'weights', id: 'w1', data: w1, deleted_at: null },
+      { collection: 'weights', id: 'w2', data: w2, deleted_at: '2026-12-10T00:00:00Z' },
+      { collection: 'notes', id: 'n1', data: { text: 'kept' }, deleted_at: null },
+    ])
+    expect([...remembered.keys()]).toEqual(['weights\u0000w1'])
   })
 })
