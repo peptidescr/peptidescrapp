@@ -3288,7 +3288,10 @@ as before.
 
 - **Signed out:** the onboarding (`src/components/welcome/`, words in `src/content/welcome.ts`). It has 4 slides to
   swipe or tap through, with Skip at the top. Then a sheet: "Continue with Google", or email and password. Layout,
-  text, Lucide icons and GSAP animations are the designs'. It is loaded on its own (`React.lazy`), with GSAP and the two
+  text, Lucide icons and GSAP animations are the designs'. The designs are phone screens; on wider screens (13
+  December 2026, the user: "adapt it to web") there's no phone frame: tablets get the same column, larger; wide or
+  sideways screens put the illustration beside the words and buttons; the sheet is a centred dialog from 640px wide.
+  Arrow keys and the dots move between slides, Escape closes the sheet. It is loaded on its own (`React.lazy`), with GSAP and the two
   fonts (Archivo Black, DM Sans, from `@fontsource`, OFL).
 - **Changed from the designs, on purpose:**
   - Creating an account asks what the store requires: full name, the password twice (12 characters at least), the

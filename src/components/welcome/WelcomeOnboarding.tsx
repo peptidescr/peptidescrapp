@@ -56,6 +56,9 @@ import './welcome.css'
 const W = WELCOME
 /** The welcome screen waits at most this long for the store's figure, then shows what it has. */
 const CREDIT_WAIT_MS = 4000
+/** Breakpoints shared with welcome.css: a tablet or wider (a larger illustration), and the sheet as a dialog. */
+const LARGER = '(min-width: 600px)'
+const DIALOG = '(min-width: 640px)'
 const formLang = (language: string): FormLang => (language.startsWith('es') ? 'es' : 'en')
 
 type AuthMode = 'signup' | 'login' | 'recover' | 'sent'
@@ -569,7 +572,7 @@ function Done({ onContinue }: { onContinue: () => void }) {
   const [dollars, cents] = credit.toFixed(2).split('.')
   return (
     <div className="done">
-      <div className="card" ref={card} style={{ width: '86%', maxWidth: 330, textAlign: 'left' }}>
+      <div className="card" ref={card}>
         {credit > 0 ? (
           <>
             <Lbl icon={Gift}>{W.done.gift}</Lbl>
@@ -613,13 +616,16 @@ export default function WelcomeOnboarding({ mode, onContinue, googleProblem }: W
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
+    // From the start each time (React may run this twice in development, reverting the first run's animations).
+    current.current = -1
+    busy.current = false
     const ctx = gsap.context(() => {
       const slides = [...el.querySelectorAll<HTMLElement>('.slide')]
       const fit = () => {
         el.querySelectorAll<HTMLElement>('.scene').forEach((scene) => {
           const box = scene.querySelector<HTMLElement>('.box')
           if (!box) return
-          const k = Math.min(scene.clientWidth / 342, scene.clientHeight / 390, 1.25)
+          const k = Math.min(scene.clientWidth / 342, scene.clientHeight / 390, window.matchMedia(LARGER).matches ? 1.6 : 1.25)
           box.style.transform = `scale(${k})`
         })
       }
@@ -671,14 +677,20 @@ export default function WelcomeOnboarding({ mode, onContinue, googleProblem }: W
     setAuthOpen(true)
   }, [])
 
-  // The sheet: in from the bottom, its contents after it (again whenever it switches between sign-up and log-in).
+  // The sheet: in from the bottom (on a wider screen, the dialog rises and fades in), its contents after it, again
+  // whenever it switches between sign-up and log-in.
   useLayoutEffect(() => {
     const el = root.current
     if (!el || !authOpen) return
     const ctx = gsap.context(() => {
       gsap.set(el.querySelector('.auth'), { visibility: 'visible' })
       gsap.fromTo(el.querySelector('.shade'), { opacity: 0 }, { opacity: 1, duration: 0.35 })
-      gsap.fromTo(el.querySelector('.sheet'), { yPercent: 100 }, { yPercent: 0, duration: 0.6, ease: 'expo.out' })
+      const sheet = el.querySelector('.sheet')
+      if (window.matchMedia(DIALOG).matches) {
+        gsap.fromTo(sheet, { y: 40, scale: 0.96, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.6, ease: 'expo.out' })
+      } else {
+        gsap.fromTo(sheet, { yPercent: 100 }, { yPercent: 0, duration: 0.6, ease: 'expo.out' })
+      }
       gsap.from(el.querySelectorAll('.sheet > *'), { y: 20, opacity: 0, stagger: 0.04, duration: 0.5, delay: 0.15, ease: 'power3.out' })
     }, el)
     return () => ctx.revert()
@@ -687,17 +699,33 @@ export default function WelcomeOnboarding({ mode, onContinue, googleProblem }: W
   const closeAuth = useCallback((then?: () => void) => {
     const el = root.current
     if (!el) return
+    const done = () => {
+      setAuthOpen(false)
+      then?.()
+    }
     gsap.to(el.querySelector('.shade'), { opacity: 0, duration: 0.3 })
-    gsap.to(el.querySelector('.sheet'), {
-      yPercent: 100,
-      duration: 0.4,
-      ease: 'power3.in',
-      onComplete: () => {
-        setAuthOpen(false)
-        then?.()
-      },
-    })
+    const sheet = el.querySelector('.sheet')
+    if (window.matchMedia(DIALOG).matches) {
+      gsap.to(sheet, { y: 30, scale: 0.97, opacity: 0, duration: 0.3, ease: 'power3.in', onComplete: done })
+    } else {
+      gsap.to(sheet, { yPercent: 100, duration: 0.4, ease: 'power3.in', onComplete: done })
+    }
   }, [])
+
+  // On a computer: the arrow keys move between slides, Escape closes the sheet.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (mode === 'greeting') return
+      if (authOpen) {
+        if (e.key === 'Escape') closeAuth()
+        return
+      }
+      if (e.key === 'ArrowRight') go.current(current.current + 1)
+      else if (e.key === 'ArrowLeft') go.current(current.current - 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, authOpen, closeAuth])
 
   // A sign-up that just worked: the sheet goes, then the welcome screen.
   useEffect(() => {
@@ -733,9 +761,16 @@ export default function WelcomeOnboarding({ mode, onContinue, googleProblem }: W
           <Slides />
         </div>
         <div className="bottom">
-          <div className="dots" aria-hidden="true">
+          <div className="dots">
             {Array.from({ length: N }, (_, k) => (
-              <i key={k} className={k === index ? 'on' : undefined} />
+              <button
+                type="button"
+                key={k}
+                className={k === index ? 'on' : undefined}
+                aria-label={`${k + 1} / ${N}`}
+                aria-current={k === index || undefined}
+                onClick={() => go.current(k)}
+              />
             ))}
           </div>
           <button type="button" className="btn primary" onClick={() => (index < N - 1 ? go.current(index + 1) : openAuth('signup'))}>
