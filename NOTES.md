@@ -3320,3 +3320,26 @@ as before.
   the app at Home, wherever the customer started.
 - **Terms:** they now say an account is required, mentioning Google. No new `LEGAL_VERSION` (7 and 8 had only been on
   staging).
+
+## After the first live week: promotions reach every phone, translated pages, the install step (17 December 2026, on `staging`)
+
+- **Every phone with notifications on counts for promotions**, signed in or not, whatever terms it has accepted (the
+  marketing lead's wish, through the user). Production showed 3 phones for PCR, because a phone only signed up once it
+  was inside the app (past the new sign-in and the terms). Now:
+  - the app signs the phone up as soon as it opens, on any screen (`startPushSignUp` in `src/lib/push.ts`, started by
+    `App`), again whenever it comes back to the screen and when the language changes. The reminder checks themselves
+    (`startReminderLoop`) still start only inside the app;
+  - the promotions page also takes in the phones already on the reminder list (`adoptReminderPhones` in
+    `netlify/lib/promotions.ts`), when it loads and when a promotion is sent. They get the brand's first language until
+    their app sends theirs. A phone the push service says is gone leaves both lists, so it isn't taken back in.
+  - Still not counted: a phone that never allowed notifications, or an iPhone using the app in Safari rather than from
+    the home screen.
+- **Chrome's translator blanked the app** (Peptides CR translated to English: "Awards" (Premios), another tab, Awards
+  again, then an empty page). Translators swap the page's text for their own `<font>` elements; when React later
+  removes that text or inserts next to it, the browser throws and React unmounts everything.
+  `src/lib/translationGuard.ts`, called first in `src/main.tsx`, makes those two DOM calls skip a node that's been
+  moved (the usual workaround, facebook/react#11538). Checked in a browser with React itself: without the guard both
+  cases blank the page with "NotFoundError: … not a child of this node"; with it the page stays. I couldn't reproduce
+  the exact Rewards moment headlessly (an imitated translator didn't hit it); the guard covers every such moment.
+- **Install instructions are gone once the app runs from the home screen:** Settings' Install section is hidden, and
+  the setup wizard skips its install step (its progress counts 6 steps then). In a browser they show as before.

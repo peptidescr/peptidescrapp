@@ -1,5 +1,5 @@
 import webpush from 'web-push'
-import { blobPromotionStore, blobQueueStore, blobSubscriberStore } from '../lib/blobStore.ts'
+import { blobPromotionStore, blobQueueStore, blobScheduleStore, blobSubscriberStore } from '../lib/blobStore.ts'
 import { toCatalogueBrand } from '../lib/catalogue.ts'
 import { handleAdminRequest, PROMO_PUSH_OPTIONS } from '../lib/promotions.ts'
 
@@ -16,6 +16,7 @@ export default async (req: Request): Promise<Response> => {
     promotions: blobPromotionStore(),
     queues: blobQueueStore(),
     subscribers: blobSubscriberStore(),
+    schedules: blobScheduleStore(),
     password: pushReady ? PROMO_ADMIN_PASSWORD : undefined,
     vapidPublicKey: VAPID_PUBLIC_KEY,
     // A test is looked at straight away: an hour is plenty.

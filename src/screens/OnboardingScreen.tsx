@@ -17,6 +17,7 @@ import { LEGAL_CONTENT, LEGAL_VERSION } from '../content/legal'
 import { SUPPORTED_LOCALES } from '../i18n'
 import type { ProtocolPrefill } from '../lib/userTemplates'
 import { getNotificationCapability, requestNotificationPermission } from '../lib/notifications'
+import { isStandalone } from '../lib/platform'
 import type { Locale } from '../lib/units'
 import { updateSettings } from '../lib/useSettings'
 import { addWeight, defaultWeightUnit, gramsFrom, isPlausibleWeight, type WeightUnit } from '../lib/results'
@@ -31,6 +32,10 @@ export function OnboardingScreen({ onComplete }: { onComplete: (calculatorProtoc
   const { t, i18n } = useTranslation()
   const [step, setStep] = useState<Step>(1)
   const locale = (i18n.language === 'en' ? 'en' : 'es-CR') as Locale
+  // Already running from the home screen: the install step (4) is skipped, and the progress counts one step fewer.
+  const [installed] = useState(isStandalone)
+  const total = installed ? TOTAL_STEPS - 1 : TOTAL_STEPS
+  const position = installed && step > 4 ? step - 1 : step
 
   // The last step (create a first protocol) has its own internal picker/form
   // sub-states, each of which renders its own AppHeader with a back chevron.
@@ -42,7 +47,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: (calculatorProtoc
   const [calculatorProtocolId, setCalculatorProtocolId] = useState<string | undefined>()
 
   function goBack() {
-    setStep((s) => (s > 1 ? ((s - 1) as Step) : s))
+    setStep((s) => (s === 5 && installed ? 3 : s > 1 ? ((s - 1) as Step) : s))
   }
 
   /** `calculatorProtocolId` is set when the user accepted the "reconstitute next" offer for their first protocol. */
@@ -73,9 +78,9 @@ export function OnboardingScreen({ onComplete }: { onComplete: (calculatorProtoc
             <ChevronLeft className="size-6" />
           </button>
           <Progress
-            value={step}
-            max={TOTAL_STEPS}
-            label={t('onboarding.progressLabel', { step, total: TOTAL_STEPS })}
+            value={position}
+            max={total}
+            label={t('onboarding.progressLabel', { step: position, total })}
             className="flex-1"
           />
         </div>
@@ -92,7 +97,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: (calculatorProtoc
           >
             {step === 1 && <LanguageStep onNext={() => setStep(2)} />}
             {step === 2 && <HowItWorksStep onNext={() => setStep(3)} />}
-            {step === 3 && <DisclaimerStep locale={locale} onAccept={() => setStep(4)} />}
+            {step === 3 && <DisclaimerStep locale={locale} onAccept={() => setStep(installed ? 5 : 4)} />}
             {step === 4 && <InstallStep onNext={() => setStep(5)} />}
             {step === 5 && <NotificationStep onNext={() => setStep(6)} />}
             {step === 6 && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KeyValueStore } from './pushHandlers.ts'
-import { endpointKey, type PromoSubscriber, type PushSubscriptionData } from './pushLogic.ts'
+import { endpointKey, type PromoSubscriber, type PushSubscriptionData, type StoredSchedule } from './pushLogic.ts'
 import {
   checkLink,
   handleAdminRequest,
@@ -209,6 +209,32 @@ describe('the promotions page API', () => {
     expect(d.sent).toHaveLength(2)
   })
 
+  it('counts and reaches the phones on the reminder list too, in the brand language until the app sends theirs', async () => {
+    // Phone 2 is on both lists; phone 3 has reminders but hasn't opened the app since promotions began.
+    const schedules = memory<StoredSchedule>({
+      [endpointKey(phone(2).endpoint)]: { subscription: phone(2), items: [], updatedAt: NOW },
+      [endpointKey(phone(3).endpoint)]: { subscription: phone(3), items: [], updatedAt: NOW },
+    })
+    const d = deps({ schedules })
+    await handleAdminRequest(call('POST', { action: 'save', promotion: draft }), d)
+    expect(await (await handleAdminRequest(call('GET'), d)).json()).toMatchObject({ phones: 3 })
+    // Phone 2 keeps the language its app sent.
+    expect(d.subscribers.data.get(endpointKey(phone(2).endpoint))).toMatchObject({ lang: 'en' })
+    expect(d.subscribers.data.get(endpointKey(phone(3).endpoint))).toEqual({ subscription: phone(3), updatedAt: NOW })
+    await handleAdminRequest(call('POST', { action: 'send', id: 'promo-1' }), d)
+    const toPhone3 = d.sent.find((s) => s.endpoint === phone(3).endpoint)
+    expect(toPhone3?.payload.title).toBe('Oferta de diciembre')
+    expect(d.sent).toHaveLength(3)
+  })
+
+  it('takes reminder phones in at send time as well, so the count shown is the count sent', async () => {
+    const schedules = memory<StoredSchedule>({ [endpointKey(phone(9).endpoint)]: { subscription: phone(9), items: [], updatedAt: NOW } })
+    const d = deps({ schedules })
+    await handleAdminRequest(call('POST', { action: 'save', promotion: draft }), d)
+    const res = await handleAdminRequest(call('POST', { action: 'send', id: 'promo-1' }), d)
+    expect(await promotionOf(res)).toMatchObject({ status: 'sent', total: 3, sent: 3 })
+  })
+
   it('refuses to send with no phones', async () => {
     const empty = deps({ subscribers: memory<PromoSubscriber>() })
     await handleAdminRequest(call('POST', { action: 'save', promotion: draft }), empty)
@@ -294,6 +320,18 @@ describe('sending a promotion', () => {
     expect(await sendPromotions({ ...d, clock: () => NOW })).toEqual({ sent: 1, failed: 1, removed: 1 })
     expect(d.subscribers.data.size).toBe(2)
     expect(d.promotions.data.get('promo-1')).toMatchObject({ status: 'sent', sent: 1, failed: 1, removed: 1 })
+  })
+
+  it('drops a gone phone from the reminder list too, so it is not taken back in', async () => {
+    const gone = endpointKey(phone(0).endpoint)
+    const schedules = memory<StoredSchedule>({ [gone]: { subscription: phone(0), items: [], updatedAt: NOW } })
+    const d = await queued(2, { schedules })
+    d.send = async (s) => {
+      if (s.endpoint.endsWith('phone0')) throw Object.assign(new Error('gone'), { statusCode: 410 })
+    }
+    expect(await sendPromotions({ ...d, clock: () => NOW })).toMatchObject({ removed: 1 })
+    expect(schedules.data.has(gone)).toBe(false)
+    expect(d.subscribers.data.has(gone)).toBe(false)
   })
 
   it('leaves a promotion to the sender holding its lease, and takes over once the lease runs out', async () => {

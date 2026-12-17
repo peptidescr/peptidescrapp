@@ -105,3 +105,23 @@ export function requestPushSync(): void {
   clearTimeout(syncTimer)
   syncTimer = setTimeout(() => void syncPushSchedule(), SYNC_DEBOUNCE_MS)
 }
+
+/**
+ * Keeps this phone on the server's lists (its reminders, and the promotions list) from the moment the app opens,
+ * signed in or not and whichever terms it has accepted: the marketing lead counts and reaches every phone with
+ * notifications on (17 December 2026). Signs up now, whenever the app comes back to the screen, and again when the
+ * language changes (promotions go out in the phone's language). Nothing happens without notification permission.
+ * Returns a function that stops listening.
+ */
+export function startPushSignUp(): () => void {
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') requestPushSync()
+  }
+  requestPushSync()
+  document.addEventListener('visibilitychange', onVisible)
+  i18n.on('languageChanged', requestPushSync)
+  return () => {
+    document.removeEventListener('visibilitychange', onVisible)
+    i18n.off('languageChanged', requestPushSync)
+  }
+}

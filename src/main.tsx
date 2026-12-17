@@ -6,7 +6,10 @@ import App from './App.tsx'
 import { startCustomCompoundSync } from './lib/customCompounds'
 import { startStoreCompoundSync } from './lib/storeCatalogue'
 import { captureReferral } from './lib/store/referral'
+import { guardAgainstTranslators } from './lib/translationGuard'
 
+// Before React touches the page: a browser translating it (Chrome's translator) must not be able to blank the app.
+guardAgainstTranslators()
 // A referral link (?ref=CODE) is kept for the customer's orders before anything reads the address.
 captureReferral()
 startCustomCompoundSync()

@@ -43,6 +43,7 @@ import { refreshStoreRewards, startStoreRewards } from './lib/store/storeRewards
 import { startStoreCatalogueRefresh, syncStoreCatalogue, useStoreCompoundsLoaded } from './lib/storeCatalogue'
 import { DEFAULT_LOCALE, toSupportedLocale } from './i18n'
 import { scheduleUpcomingReminders, startReminderLoop } from './lib/notifications'
+import { startPushSignUp } from './lib/push'
 import { THEME_SWITCHING_ENABLED } from './lib/theme'
 import { useTheme } from './lib/useTheme'
 import { updateSettings, useSettings } from './lib/useSettings'
@@ -336,6 +337,10 @@ function App() {
     if (!appOpen) return
     return startReminderLoop()
   }, [appOpen])
+
+  // A phone that allowed notifications signs up with the push server as soon as the app opens, before the sign-in and
+  // the terms: every such phone counts for promotions (src/lib/push.ts).
+  useEffect(() => startPushSignUp(), [])
 
   // A card order paid late, or in another tab, shows as Paid (and earns its points) the next time the app opens or
   // comes back, wherever the order appears; see src/lib/shop/useOrderPaid.ts.

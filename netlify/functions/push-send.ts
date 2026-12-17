@@ -30,6 +30,7 @@ export default async (): Promise<Response> => {
     promotions: blobPromotionStore(),
     queues: blobQueueStore(),
     subscribers: blobSubscriberStore(),
+    schedules: blobScheduleStore(),
     send: async (subscription, payload) => {
       await webpush.sendNotification(subscription, payload, PROMO_PUSH_OPTIONS)
     },

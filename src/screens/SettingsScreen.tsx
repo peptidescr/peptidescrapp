@@ -312,8 +312,11 @@ function NotificationsSection() {
   )
 }
 
+/** How to add the app to the home screen; gone once it runs from there (the client, 17 December 2026). */
 function InstallSection() {
   const { t } = useTranslation()
+  const install = useInstallState()
+  if (install.isStandalone) return null
   return (
     <SectionCard title={t('settings.install.title')}>
       <InstallInstructions />
