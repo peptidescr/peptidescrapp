@@ -9,8 +9,13 @@ describe('pageForTarget', () => {
     expect(pageForTarget('home')).toEqual(HOME)
   })
 
+  it("opens the Shop or Rewards for a promotion's link", () => {
+    expect(pageForTarget('shop')).toEqual({ tab: 'shop' })
+    expect(pageForTarget('rewards')).toEqual({ tab: 'rewards' })
+  })
+
   it('ignores a target it does not know, so a stale link opens the app where it was', () => {
-    expect(pageForTarget('shop')).toBeNull()
+    expect(pageForTarget('settings')).toBeNull()
     expect(pageForTarget('')).toBeNull()
     expect(pageForTarget(null)).toBeNull()
     expect(pageForTarget(undefined)).toBeNull()

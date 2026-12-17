@@ -48,6 +48,7 @@ import {
 } from '../lib/notifications'
 import { signOutStoreCustomer, STORE_SIGN_IN, useStoreCustomer } from '../lib/store/session'
 import { SignInButtons } from '../components/shop/StoreSignIn'
+import { AccountSyncSwitch } from '../components/shop/AccountSyncSwitch'
 import { applyTheme, resolveTheme, THEME_SWITCHING_ENABLED } from '../lib/theme'
 import type { Locale, ThemeMode } from '../lib/units'
 import { updateSettings, useSettings } from '../lib/useSettings'
@@ -100,18 +101,22 @@ function StoreAccountSection() {
   return (
     <SectionCard title={t('account.title', { store: BRAND.store.name })}>
       {customer ? (
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate font-semibold text-foreground">{customer.name ?? customer.email}</p>
-            <p className="truncate text-sm text-muted-foreground">{customer.name ? customer.email : t('account.signedIn')}</p>
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-foreground">{customer.name ?? customer.email}</p>
+              <p className="truncate text-sm text-muted-foreground">{customer.name ? customer.email : t('account.signedIn')}</p>
+            </div>
+            <Button variant="secondary" size="sm" className="shrink-0" onClick={() => void signOutStoreCustomer()}>
+              {t('account.signOut')}
+            </Button>
           </div>
-          <Button variant="secondary" size="sm" className="shrink-0" onClick={() => void signOutStoreCustomer()}>
-            {t('account.signOut')}
-          </Button>
+          <AccountSyncSwitch />
         </div>
       ) : STORE_SIGN_IN ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">{t('account.signInBody', { store: BRAND.store.name })}</p>
+          <AccountSyncSwitch />
           <SignInButtons className="flex flex-wrap gap-2" />
         </div>
       ) : (

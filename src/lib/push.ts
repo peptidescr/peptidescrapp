@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import { db } from './db'
 import { buildPushSchedule } from './pushSchedule'
 
@@ -83,7 +84,8 @@ export async function syncPushSchedule(): Promise<void> {
     const response = await fetch(SCHEDULE_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ subscription: subscription.toJSON(), items }),
+      // The language picks which text of a promotion this phone gets (netlify/lib/promotions.ts).
+      body: JSON.stringify({ subscription: subscription.toJSON(), items, lang: i18n.language.startsWith('es') ? 'es' : 'en' }),
     })
     setPushActive(response.ok)
   } catch (err) {

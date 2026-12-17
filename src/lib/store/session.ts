@@ -125,10 +125,15 @@ let client: Promise<SupabaseClient> | null = null
 
 function getClient(): Promise<SupabaseClient> {
   client ??= import('@supabase/supabase-js').then(({ createClient }) => {
+    // PKCE: Google sends the customer back with a one-time `?code=`, swapped for a session in finishGoogleSignIn
+    // (detectSessionInUrl stays off so nothing else in the address is ever read as a sign-in).
     const c = createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { storageKey: STORAGE_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      auth: { storageKey: STORAGE_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' },
     })
-    c.auth.onAuthStateChange((_event, session: Session | null) => setCustomer(customerFrom(session?.user)))
+    c.auth.onAuthStateChange((event, session: Session | null) => {
+      if (event === 'SIGNED_IN' && !current()) noteSignIn(session?.user)
+      setCustomer(customerFrom(session?.user))
+    })
     return c
   })
   return client
@@ -146,6 +151,120 @@ export function startStoreSession(): void {
     .catch(() => {
       // Offline: keep showing the stored customer; the library tries again later.
     })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A new account: the welcome screen shows once, right after the customer signs up in the app (December 2026).
+
+const SIGNED_UP_KEY = `${BRAND.id}-signed-up-email`
+/** An account made this recently counts as made just now (the round trip to Google takes a minute at most). */
+const NEW_ACCOUNT_MS = 10 * 60 * 1000
+let newAccount = false
+
+/** After an email sign-up in the app: the first sign-in with that email shows the welcome screen. */
+export function rememberSignUp(email: string): void {
+  try {
+    localStorage.setItem(SIGNED_UP_KEY, email.trim().toLowerCase())
+  } catch {
+    // Storage unavailable: no welcome screen, nothing else changes.
+  }
+}
+
+/**
+ * At each sign-in, before the app hears of it (Supabase announces it before its sign-in call returns): a new account
+ * is one made in the last few minutes (Google makes it on the spot), or the one just signed up for in the app (its
+ * email confirmed since, however long that took).
+ */
+function noteSignIn(user: unknown): void {
+  if (!isRecord(user)) return
+  const created = typeof user.created_at === 'string' ? Date.parse(user.created_at) : NaN
+  if (Number.isFinite(created) && Date.now() - created < NEW_ACCOUNT_MS) newAccount = true
+  try {
+    const email = typeof user.email === 'string' ? user.email.toLowerCase() : ''
+    if (email && localStorage.getItem(SIGNED_UP_KEY) === email) {
+      newAccount = true
+      localStorage.removeItem(SIGNED_UP_KEY)
+    }
+  } catch {
+    // Storage unavailable: only the time counts.
+  }
+}
+
+/** Whether the sign-in just now was a new account's: the welcome screen shows (then forgetJustSignedUp). */
+export function justSignedUp(): boolean {
+  return newAccount
+}
+
+export function forgetJustSignedUp(): void {
+  newAccount = false
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Google, through the store's Supabase (its Google provider must be switched on there).
+
+const VERIFIER_KEY = `${STORAGE_KEY}-code-verifier`
+
+/** Whether this page load is Google sending the customer back (a code, and the verifier this phone kept for it). */
+function isGoogleReturn(): boolean {
+  if (!STORE_SIGN_IN) return false
+  try {
+    const params = new URLSearchParams(window.location.search)
+    return (params.has('code') || params.has('error')) && localStorage.getItem(VERIFIER_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+export type GoogleResult = 'ok' | 'cancelled' | 'failed' | 'offline'
+
+/** Leaves for Google's sign-in; the app opens again at its start with a code (finishGoogleSignIn). */
+export async function signInWithGoogle(): Promise<'leaving' | 'offline' | 'failed'> {
+  if (!STORE_SIGN_IN) return 'failed'
+  try {
+    const c = await getClient()
+    const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } })
+    if (error) return navigator.onLine === false ? 'offline' : 'failed'
+    return 'leaving'
+  } catch {
+    return navigator.onLine === false ? 'offline' : 'failed'
+  }
+}
+
+let googleReturn: Promise<GoogleResult> | null = null
+
+/**
+ * When the app opens from Google's sign-in: swaps the code for a session, and takes the code out of the address
+ * either way. Null when this page load isn't a return from Google. Called once; later calls get the same answer.
+ */
+export function finishGoogleSignIn(): Promise<GoogleResult> | null {
+  if (googleReturn) return googleReturn
+  if (!isGoogleReturn()) return null
+  const params = new URLSearchParams(window.location.search)
+  const code = params.get('code')
+  const cancelled = params.get('error') === 'access_denied'
+  for (const key of ['code', 'error', 'error_code', 'error_description', 'state']) params.delete(key)
+  const rest = params.toString()
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
+  googleReturn = (async (): Promise<GoogleResult> => {
+    if (!code) {
+      try {
+        localStorage.removeItem(VERIFIER_KEY)
+      } catch {
+        // Nothing kept.
+      }
+      return cancelled ? 'cancelled' : 'failed'
+    }
+    try {
+      const c = await getClient()
+      const { data, error } = await c.auth.exchangeCodeForSession(code)
+      if (error || !data.session) return navigator.onLine === false ? 'offline' : 'failed'
+      setCustomer(customerFrom(data.user))
+      return 'ok'
+    } catch {
+      return navigator.onLine === false ? 'offline' : 'failed'
+    }
+  })()
+  return googleReturn
 }
 
 /** `captchaToken`: the Turnstile token, for a store with captcha on for sign-in (PCR); each token works once. */

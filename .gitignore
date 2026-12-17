@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 dev-dist
+# Netlify's local data (npm run dev: the promotions' local Blobs store; netlify CLI)
+.netlify
 *.local
 *.tsbuildinfo
 

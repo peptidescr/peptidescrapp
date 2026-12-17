@@ -7,9 +7,15 @@
 // src/lib/deepLinks.ts, which maps these names to pages). A window that is
 // already open is told by message; a closed app is opened with ?open=<target>.
 // Notifications from before this carried no target and open the app where it was.
+// A promotion that links to the store's website carries `url` instead, opened as is.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const target = (event.notification.data && event.notification.data.open) || ''
+  const data = event.notification.data || {}
+  if (data.url) {
+    event.waitUntil(self.clients.openWindow(data.url))
+    return
+  }
+  const target = data.open || ''
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       for (const client of windows) {
@@ -153,12 +159,40 @@ async function buildReminder(tag) {
   }
 }
 
+// --- Promotions (Web Push) -------------------------------------------------
+// Written by the marketing lead (netlify/lib/promotions.ts), so the push carries
+// its own text: `{ type: "promo", id, title, body, url? }`. `url` is a path in
+// this app ("/?open=shop", opened through the same ?open= targets as reminders)
+// or a page on the store's website.
+function showPromotion(promo) {
+  const data = {}
+  const url = typeof promo.url === 'string' ? promo.url : ''
+  if (url.charAt(0) === '/' && url.charAt(1) !== '/') {
+    try {
+      data.open = new URL(url, self.location.origin).searchParams.get('open') || ''
+    } catch (err) {
+      // Opens the app where it was.
+    }
+  } else if (url.indexOf('https://') === 0) {
+    data.url = url
+  }
+  return self.registration.showNotification(String(promo.title || ''), {
+    body: String(promo.body || ''),
+    tag: 'promo-' + String(promo.id || ''),
+    icon: '/brand/icon-192.png',
+    badge: '/brand/icon-192.png',
+    data,
+  })
+}
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
       let tag = ''
       try {
-        tag = (event.data && event.data.json().tag) || ''
+        const payload = (event.data && event.data.json()) || {}
+        if (payload.type === 'promo' && payload.title) return showPromotion(payload)
+        tag = payload.tag || ''
       } catch (err) {
         // Malformed payload: still show *something* — a push must always
         // produce a visible notification, or the browser revokes the subscription.

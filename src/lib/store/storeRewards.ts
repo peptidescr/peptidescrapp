@@ -314,6 +314,11 @@ export function startStoreRewards(customer: StoreCustomer | null): void {
   if (customer) void refreshStoreRewards({ customer })
 }
 
+/** The rewards as last read (outside React, e.g. once a refresh finishes). */
+export function storeRewardsNow(): RewardsState {
+  return state
+}
+
 export function useStoreRewards(): RewardsState {
   return useSyncExternalStore(
     (listener) => {

@@ -3187,3 +3187,133 @@ too. **Not confirmed:** the layout of PCR's two-language message (section 4 of i
 as `message` (string or `{ es, en }`), `message_es`/`message_en` or `messageEs`/`messageEn`.
 
 **Not checked in a browser** (needs a store sign-in with a pending order). Typecheck, lint and tests pass.
+
+## Promotions by push, from an admin page (9 December 2026, on `staging`)
+
+The marketing lead writes, edits and sends promotional notifications from **`/admin/promotions/`** on each site
+(the user's choice over a third-party service or a Supabase table). The page is one file, `src/admin/promotions.html`,
+filled in per brand at build time (`adminPromotionsPage` in `vite.config.ts`), outside the app bundle; the service
+worker neither caches it nor answers it with the app.
+
+- **Who gets them:** every phone that allowed notifications. There is no separate opt-in (the user: "everyone should
+  get promotions"). The app's usual reminder sync (`POST /api/push/schedule`) now also sends the app's language and
+  keeps the phone in the `promo-subscribers` Blobs store, even when it has no reminders; a language switch syncs
+  again. A customer stops them by turning the app's notifications off; the push service then reports the phone
+  gone and it's dropped. Phones that already allowed notifications join the next time the app opens.
+- **The page:** password `PROMO_ADMIN_PASSWORD` (Netlify env var per site, Functions scope; constant-time check, 30
+  tries a minute). Title and text per language (UPD English; PCR Spanish required, English optional and falling
+  back to Spanish), "When tapped": the app, the Shop (`/?open=shop`), Rewards (`/?open=rewards`) or a page on the
+  store's own domain. Save draft, Send test to this phone (one per language written), Send to everyone (confirm with
+  the phone count), and the list of what was sent with counts. **Send now only**; scheduling later.
+- **Sending:** "Send to everyone" snapshots the phone list (`promotion-queues`, its own key per send), marks the
+  promotion `sending` and delivers it in that same request, 50 phones at a time, saving its place after each step,
+  for up to 20 s (an estimated few thousand phones; not measured). A longer list carries on from the open page, which calls `continue` until
+  it's done, and on the live site from the every-minute `push-send`. **Netlify runs scheduled functions only on the
+  published deploy, never on branch deploys or locally** (docs, checked 10 December 2026), so sending must not
+  depend on `push-send`: the first version did, and would have stayed at "Sending" forever on staging.
+  One sender at a time: a sender takes a 60 s lease on the promotion with a conditional write (Blobs ETag,
+  `onlyIfMatch`), and every save is conditional on its own last write, so the page, a second tab and `push-send`
+  never send the same step together; Send, and saving a draft, are conditional too (a double press sends once).
+  A sender that dies frees the promotion when its lease runs out; the next one repeats at most the step cut off.
+  The promotion stores are strongly consistent (the default, eventual, can read an old value for up to a minute).
+  Payload `{ type: "promo", id, title, body, url? }`; `sw-notifications.js` shows it and opens the link.
+- **iPhone:** push only reaches the installed app, so "Send test to this phone" works from Android Chrome or a
+  computer, not from Safari on an iPhone.
+- **Wording:** the terms (both brands, both languages) and Settings → Notifications' note now say the app's language
+  is sent and that notifications include the store's offers and news.
+
+- **Locally (`npm run dev`):** Netlify's own Vite plugin (`@netlify/vite-plugin`, dev dependency; the user's choice
+  over Netlify CLI, 10 December 2026) runs the promotions API and the push sign-up, with a local Blobs store in
+  `.netlify/` (git-ignored). Only those two (`localFunctions` in `vite.config.ts`): every other `/api` path the local
+  mock didn't answer is refused, because the order functions place real orders and allow them in development only
+  on the understanding that the mock alone serves them locally. The plugin doesn't read `.env`, so
+  `PROMO_ADMIN_PASSWORD` and the VAPID keys are copied from it, and the functions get the brand being run. The
+  page needs both VAPID keys in `.env` locally (`npx web-push generate-vapid-keys`; a local pair, not the sites').
+  Dev server only: builds are unchanged. At start the plugin looks up a rough location from Netlify's
+  `netlifind.netlify.app` (cached a day), as `netlify dev` does; nothing else leaves the computer while the project
+  isn't linked. Before this, `npm run dev` served the app's HTML for `/api/admin/promotions`, which the page showed
+  as "Something went wrong (200)"; it now says plainly when the service isn't answering.
+
+**Checked (10 December 2026):** typecheck, lint, tests (UPD 643/643, PCR 642/643 with the old `brands.test`
+failure), both brands build unchanged (page emitted, kept out of the offline cache, no Netlify plugin output). On
+`npm run dev` with the plugin: save, edit, list right after a write (strong reads and ETag writes work in the local
+store), Send delivering at once with no schedule, a second Send and an edit after sending refused, delete, wrong
+password, other origin refused, `/admin/*` headers, and `/api/orders`, `/api/orders/pay`, `/api/rewards` and
+`/.netlify/functions/orders` refused locally. In headless Chrome: the page's messages for a non-JSON answer, no
+connection and a wrong password; sign-in, save, Send (buttons off meanwhile; a double click sends once), and the page
+continuing a long send to the end. **Not checked:** a real push to a phone, and the live Netlify Blobs service (the
+local emulation only).
+
+**In Netlify (user):** add `PROMO_ADMIN_PASSWORD` on each site (staging first), then open `/admin/promotions/`.
+
+## Tracking data saved to the store account (10 December 2026, on `staging`)
+
+Signed-in customers' tracking data is kept in the store's Supabase, table `app_user_data` (both projects): `id`
+(text, no default), `user_id`, `collection`, `data` (json), `created_at`, `updated_at`, `deleted_at`. The unique key
+is (`user_id`, `collection`, `id`), checked on Peptides CR's project. So it holds one row per record: `id` is the
+record's own id (a check-in's date; `settings` for the settings row) and `data` is the record. A record deleted on
+the phone gets `deleted_at` set (no sign customers may delete rows). ASSUMED: the collection names are the JSON's keys
+(protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings), and the settings row's id.
+`updated_at` is set to when the phone's data last changed. Only changed records are sent. Code:
+`src/lib/store/accountSync.ts` (the rules) and `src/lib/store/accountData.ts` (the table).
+
+- **The switch:** "Save my data to my account", on by default, in Settings' account card and on the sign-in form.
+  Turning it off stops syncing. Signing out keeps the phone's data.
+- **Signing in on a phone that never matched this account** (or turning the switch on there): if the account has
+  tracking data, it replaces the phone's. If not, the phone's data is saved to the account. The same customer signing
+  in again on this phone gets the "comes back" rule below instead (11 December 2026).
+- **Before the current terms are accepted on the phone,** nothing is saved to the account; its data can still come
+  down (11 December 2026).
+- **While signed in:** each change is saved about 3 seconds later.
+- **When the app opens or comes back** (at most once a minute): whichever side changed since they last matched wins.
+  If both changed, the newer one wins (the newest row's `updated_at` against the phone's last change). The account wins a tie.
+- **Nothing is merged.** Before the phone's data is replaced, a copy goes into the local snapshots. There's no restore
+  button for those yet.
+- **Checks:** incoming data passes the backup checks (`parseBackup`) first. If it fails them, or the account can't be
+  read, nothing changes on either side.
+- **Terms:** rewritten in both languages; `LEGAL_VERSION` bumped (Peptides CR 7, UPD 8).
+
+The table's columns were found with the public key on 10 December 2026; Supabase lists the full schema only to the
+service role. Not confirmed yet, because each needs a signed-in customer:
+- that customers may insert and update their own rows (row-level security);
+- the collection names and the settings row's id;
+- that UPD's table has the same unique key (only its column names were checked).
+
+## The whole app behind the store sign-in, with the client's onboarding (11 December 2026, on `staging`)
+
+The client asked for both apps to be fully behind the store login, with a new onboarding copied from their two
+designs (UPD in English, Peptides CR in Spanish). Wherever the build can sign in (`STORE_SIGN_IN`: the store on, and
+the Supabase address and key set), nothing in the app shows until the customer is signed in. Builds without them work
+as before.
+
+- **Signed out:** the onboarding (`src/components/welcome/`, words in `src/content/welcome.ts`). It has 4 slides to
+  swipe or tap through, with Skip at the top. Then a sheet: "Continue with Google", or email and password. Layout,
+  text, Lucide icons and GSAP animations are the designs'. The designs are phone screens; on wider screens (13
+  December 2026, the user: "adapt it to web") there's no phone frame: tablets get the same column, larger; wide or
+  sideways screens put the illustration beside the words and buttons; the sheet is a centred dialog from 640px wide.
+  Arrow keys and the dots move between slides, Escape closes the sheet. It is loaded on its own (`React.lazy`), with GSAP and the two
+  fonts (Archivo Black, DM Sans, from `@fontsource`, OFL).
+- **Changed from the designs, on purpose:**
+  - Creating an account asks what the store requires: full name, the password twice (12 characters at least), the
+    age and research-use box, and the Turnstile check. It then says to confirm the email.
+  - Log in has "Forgot password?", and PCR's captcha.
+  - The fourth slide's "Restock alerts" (the app has none) is "Dose reminders".
+  - The welcome card shows the customer's real store credit from the rewards endpoint, not a fixed $10. With no
+    credit, it says "Welcome".
+- **The welcome card** shows once, at the first sign-in of a new account (`justSignedUp` in
+  `src/lib/store/session.ts`). A new account is either one made in the last 10 minutes (Google makes it on the spot),
+  or the email last signed up for in the app (however long the email confirmation took).
+- **After signing in,** the app waits up to 10 seconds for the account's data to come down. It then decides from the
+  settings: the setup wizard on a phone that never finished it, re-accepting changed terms, or straight in. So a
+  returning customer on a new phone skips the wizard. "Start shopping" on the welcome card opens the Shop when nothing
+  needs setting up first.
+- **Signing out** (Settings, or the session ending elsewhere) goes back to the onboarding. The session stays on the
+  phone otherwise, so the onboarding shows only the first time or after signing out. Customers who used the app
+  without an account see it once, sign in or sign up, and their phone's data goes up to the new account (after they
+  accept the new terms).
+- **Google:** Supabase's standard PKCE redirect. The app goes to Google, then comes back to `/?code=…`, which
+  `finishGoogleSignIn` swaps for a session before the app decides what to show. Each store's Supabase project must
+  have the Google provider switched on, and the app's addresses in its redirect allow list (steps given to the client).
+  Not tried yet in an app installed to the home screen; if it fails there, the fallback is Google's own sign-in button.
+- **Terms:** they now say an account is required, mentioning Google. No new `LEGAL_VERSION` (7 and 8 had only been on
+  staging).

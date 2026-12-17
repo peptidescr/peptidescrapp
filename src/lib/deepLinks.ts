@@ -6,11 +6,13 @@
  *
  *   today  → Track > Today   a dose reminder: the cards to log it on
  *   home   → Home            a vial reminder: Home carries the vial alerts
+ *   shop   → Shop            a promotion's link ("/?open=shop")
+ *   rewards → Rewards        a promotion's link ("/?open=rewards")
  *
  * An unknown name is ignored (null), so a stale or forged link just opens the
  * app where it was.
  */
-import { HOME, trackPage, type Page } from './pages'
+import { HOME, tabPage, trackPage, type Page } from './pages'
 
 export const OPEN_PARAM = 'open'
 
@@ -33,6 +35,11 @@ export function pageForTarget(target: string | null | undefined): Page | null {
       return trackPage('today')
     case 'home':
       return HOME
+    // Promotions (netlify/lib/promotions.ts). With the store off they fall back to Home (reachablePage).
+    case 'shop':
+      return tabPage('shop')
+    case 'rewards':
+      return tabPage('rewards')
     default:
       return null
   }

@@ -335,7 +335,7 @@
       "testSent": "Test notification sent.",
       "testFailed": "Couldn't show a notification. Check your device's notification settings for {{appName}}.",
       "reliabilityNotePush": "Reminders arrive even when the app is closed. Anything that came due while your phone was off or offline shows up on Home with one tap to log it.",
-      "pushNote": "To deliver reminders while the app is closed, your device's anonymous push address and the times of your upcoming reminders are sent to our server. Compound names and doses never leave your device."
+      "pushNote": "With notifications on, your device's anonymous push address, the app's language and the times of your upcoming reminders are sent to our server. That's how reminders arrive while the app is closed, and how the store's offers and news reach you. Compound names and doses never leave your device."
     },
     "install": {
       "title": "Install",
@@ -429,7 +429,7 @@
     "progressLabel": "Step {{step}} of {{total}}",
     "howItWorks": {
       "title": "How {{appName}} works",
-      "subtitle": "Everything stays on this device — here's what each part does.",
+      "subtitle": "Your data is kept on this device and in your store account — here's what each part does.",
       "homeTitle": "Home",
       "homeBody": "Your next dose with one-tap logging, plus vial alerts and shortcuts.",
       "trackTitle": "Track",
@@ -930,7 +930,9 @@
     "signOut": "Sign out",
     "comingSoon": "Signing in with your {{store}} account is coming soon.",
     "signedIn": "Signed in",
-    "signInBody": "Sign in with the email and password you use on the {{store}} website."
+    "signInBody": "Sign in with the email and password you use on the {{store}} website.",
+    "sync": "Save my data to my account",
+    "syncHint": "Your protocols, doses, results and settings are saved to your {{store}} account each time they change. Signing in brings back what’s saved there, replacing what’s on this phone."
   },
   "bacCard": {
     "badge": "BAC",
@@ -1177,7 +1179,8 @@
     "recoverSent": "If an account exists for that email, a secure reset link has been sent.",
     "recoverFailed": "The reset email couldn’t be sent. Try again in a moment.",
     "backToSignIn": "Back to sign in",
-    "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website."
+    "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website.",
+    "googleFailed": "Couldn’t sign in with Google just now. Try again, or use your email."
   },
   "orders": {
     "loading": "Loading your orders…",
