@@ -3315,5 +3315,8 @@ as before.
   `finishGoogleSignIn` swaps for a session before the app decides what to show. Each store's Supabase project must
   have the Google provider switched on, and the app's addresses in its redirect allow list (steps given to the client).
   Not tried yet in an app installed to the home screen; if it fails there, the fallback is Google's own sign-in button.
+  The app's own sign-in sheet (`src/components/shop/StoreSignIn.tsx`: Settings, an expired sign-in on Rewards or
+  Refer & earn, checkout) has "Continue with Google" too (17 December 2026). Coming back from Google always opens
+  the app at Home, wherever the customer started.
 - **Terms:** they now say an account is required, mentioning Google. No new `LEGAL_VERSION` (7 and 8 had only been on
   staging).

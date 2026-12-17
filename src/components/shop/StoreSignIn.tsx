@@ -10,6 +10,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTit
 import { EmptyState } from '../EmptyState'
 import { TurnstileWidget } from './Turnstile'
 import { AccountSyncSwitch } from './AccountSyncSwitch'
+import { GoogleMark } from './GoogleMark'
 import {
   IN_APP_ACCOUNT_FORMS,
   MIN_PASSWORD,
@@ -21,14 +22,15 @@ import {
   type SignUpField,
   type SignUpInput,
 } from '../../lib/store/accountForms'
-import { ACCOUNT_PAGE_URL, signInStore, STORE_SIGN_IN, useStoreCustomer, type SignInResult } from '../../lib/store/session'
+import { ACCOUNT_PAGE_URL, signInStore, signInWithGoogle, STORE_SIGN_IN, useStoreCustomer, type SignInResult } from '../../lib/store/session'
 import { refreshStoreRewards, useStoreRewards } from '../../lib/store/storeRewards'
 
 export type AccountMode = 'signin' | 'signup' | 'recover'
 
 /**
- * Sign in with the store account (src/lib/store/session.ts): email and
- * password, sent straight to the store's sign-in service. Creating an account
+ * Sign in with the store account (src/lib/store/session.ts): with Google
+ * through the store's sign-in service, or email and password sent straight to
+ * it. Creating an account
  * and resetting a password happen here too when the build has UPD's Turnstile
  * key (src/lib/store/accountForms.ts), else on the store's My Account page.
  */
@@ -101,6 +103,12 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
   const link = buttonVariants({ variant: 'ghost', size: 'sm' })
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
+      <GoogleButton />
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <span aria-hidden className="h-px flex-1 bg-border" />
+        {t('signIn.orEmail')}
+        <span aria-hidden className="h-px flex-1 bg-border" />
+      </div>
       <label className="flex flex-col gap-2">
         <span className="font-display text-sm font-semibold text-foreground">{t('signIn.email')}</span>
         <Input
@@ -162,6 +170,38 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
         )}
       </div>
     </form>
+  )
+}
+
+/**
+ * "Continue with Google": leaves for Google's sign-in, and the app opens again at its start signed in
+ * (finishGoogleSignIn in src/lib/store/session.ts, from App). A new account gets the welcome screen there.
+ */
+function GoogleButton() {
+  const { t } = useTranslation()
+  const [leaving, setLeaving] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  async function go() {
+    if (leaving) return
+    setProblem(null)
+    setLeaving(true)
+    const result = await signInWithGoogle()
+    // 'leaving': the page is on its way to Google; anything else, it stayed.
+    if (result !== 'leaving') {
+      setLeaving(false)
+      setProblem(result === 'offline' ? t('signIn.problem.offline') : t('signIn.googleFailed'))
+    }
+  }
+
+  return (
+    <>
+      <Button type="button" variant="secondary" fullWidth disabled={leaving} onClick={() => void go()}>
+        {leaving ? <Loader2 className="animate-spin" /> : <GoogleMark />}
+        {t('signIn.google')}
+      </Button>
+      {problem && <Problem>{problem}</Problem>}
+    </>
   )
 }
 

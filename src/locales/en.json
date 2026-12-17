@@ -1180,7 +1180,9 @@
     "recoverFailed": "The reset email couldn’t be sent. Try again in a moment.",
     "backToSignIn": "Back to sign in",
     "checkFailed": "The security check couldn’t load here. Check your connection, or use the store’s website.",
-    "googleFailed": "Couldn’t sign in with Google just now. Try again, or use your email."
+    "googleFailed": "Couldn’t sign in with Google just now. Try again, or use your email.",
+    "google": "Continue with Google",
+    "orEmail": "or with email"
   },
   "orders": {
     "loading": "Loading your orders…",

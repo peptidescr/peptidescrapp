@@ -1180,7 +1180,9 @@
     "recoverFailed": "No se pudo mandar el correo. Probá de nuevo en un rato.",
     "backToSignIn": "Volver a entrar",
     "checkFailed": "La verificación de seguridad no cargó acá. Revisá tu conexión, o usá el sitio web de la tienda.",
-    "googleFailed": "No se pudo entrar con Google en este momento. Probá de nuevo, o usá tu correo."
+    "googleFailed": "No se pudo entrar con Google en este momento. Probá de nuevo, o usá tu correo.",
+    "google": "Continuar con Google",
+    "orEmail": "o con tu correo"
   },
   "orders": {
     "loading": "Cargando tus pedidos…",
