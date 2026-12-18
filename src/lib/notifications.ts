@@ -5,7 +5,7 @@ import { formatClock } from './dates'
 import { db, type Protocol } from './db'
 import { contextOf, loggedTimesFor } from './homeData'
 import { isIOS, isStandalone } from './platform'
-import { isPushActive, requestPushSync, syncPushSchedule } from './push'
+import { isPushActive, syncPushSchedule } from './push'
 import { reminderTag } from './pushSchedule'
 import { findUnloggedInRange, getOccurrencesInRange, type Occurrence } from './schedule'
 import { doseOn, formatDose } from './titration'
@@ -256,23 +256,19 @@ export function startReminderLoop(): () => void {
     void notifyVialAlerts()
   }
   const onVisible = () => {
-    if (document.visibilityState !== 'visible') return
-    check()
-    requestPushSync()
+    if (document.visibilityState === 'visible') check()
   }
 
+  // The push sign-up (the server's copy of these reminders, and promotions) runs on its own, from the moment the
+  // app opens: startPushSignUp in src/lib/push.ts, started by App.
   check()
-  requestPushSync()
   const interval = setInterval(check, CHECK_INTERVAL_MS)
   document.addEventListener('visibilitychange', onVisible)
   window.addEventListener('focus', check)
-  // The push server keeps the phone's language for promotions; a language switch re-sends it.
-  i18n.on('languageChanged', requestPushSync)
   return () => {
     clearInterval(interval)
     document.removeEventListener('visibilitychange', onVisible)
     window.removeEventListener('focus', check)
-    i18n.off('languageChanged', requestPushSync)
   }
 }
 

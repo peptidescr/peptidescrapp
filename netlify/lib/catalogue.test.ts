@@ -59,6 +59,25 @@ describe('fromPcrProduct', () => {
     expect(fromPcrProduct(pcrRaw('bac-water')).map((p) => p.name)).toEqual(['BAC Water 3 ml', 'BAC Water 10 ml'])
   })
 
+  it("uses a size's own picture and COA when PCR sends them, else the product's", () => {
+    const raw = {
+      name: 'GHK-Cu',
+      slug: 'ghk-cu',
+      in_stock: true,
+      image: 'https://img.example/ghk-50.png',
+      coa_url: 'https://img.example/ghk-50.pdf',
+      sizes: [
+        { size: '50 mg', price: 70 },
+        { size: '100 mg', price: 100, image: 'https://img.example/ghk-100.png', coa_url: '/coas/ghk-100.pdf' },
+        { size: '200 mg', price: 180, image: 'http://img.example/plain.png', coa_url: '//elsewhere.example/x.pdf' },
+      ],
+    }
+    const [fifty, hundred, unsafe] = fromPcrProduct(raw)
+    expect(fifty).toMatchObject({ imageUrl: 'https://img.example/ghk-50.png', coaUrl: 'https://img.example/ghk-50.pdf' })
+    expect(hundred).toMatchObject({ imageUrl: 'https://img.example/ghk-100.png', thumbnailUrl: 'https://img.example/ghk-100.png', coaUrl: 'https://peptidescostarica.net/coas/ghk-100.pdf' })
+    expect(unsafe).toMatchObject({ imageUrl: 'https://img.example/ghk-50.png', coaUrl: 'https://img.example/ghk-50.pdf' })
+  })
+
   it("reads a product without sizes like UPD's, and skips hidden, inactive or unsafe ones", () => {
     const base = { name: 'A', slug: 'a', in_stock: true, price: 50, sale_price: 40 }
     expect(fromPcrProduct(base)).toEqual([

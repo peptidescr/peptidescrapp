@@ -3315,5 +3315,61 @@ as before.
   `finishGoogleSignIn` swaps for a session before the app decides what to show. Each store's Supabase project must
   have the Google provider switched on, and the app's addresses in its redirect allow list (steps given to the client).
   Not tried yet in an app installed to the home screen; if it fails there, the fallback is Google's own sign-in button.
+  The app's own sign-in sheet (`src/components/shop/StoreSignIn.tsx`: Settings, an expired sign-in on Rewards or
+  Refer & earn, checkout) has "Continue with Google" too (17 December 2026). Coming back from Google always opens
+  the app at Home, wherever the customer started.
 - **Terms:** they now say an account is required, mentioning Google. No new `LEGAL_VERSION` (7 and 8 had only been on
   staging).
+
+## After the first live week: promotions reach every phone, translated pages, the install step (17 December 2026, on `staging`)
+
+- **Every phone with notifications on counts for promotions**, signed in or not, whatever terms it has accepted (the
+  marketing lead's wish, through the user). Production showed 3 phones for PCR, because a phone only signed up once it
+  was inside the app (past the new sign-in and the terms). Now:
+  - the app signs the phone up as soon as it opens, on any screen (`startPushSignUp` in `src/lib/push.ts`, started by
+    `App`), again whenever it comes back to the screen and when the language changes. The reminder checks themselves
+    (`startReminderLoop`) still start only inside the app;
+  - the promotions page also takes in the phones already on the reminder list (`adoptReminderPhones` in
+    `netlify/lib/promotions.ts`), when it loads and when a promotion is sent. They get the brand's first language until
+    their app sends theirs. A phone the push service says is gone leaves both lists, so it isn't taken back in.
+  - Still not counted: a phone that never allowed notifications, or an iPhone using the app in Safari rather than from
+    the home screen.
+- **Chrome's translator blanked the app** (Peptides CR translated to English: "Awards" (Premios), another tab, Awards
+  again, then an empty page). Translators swap the page's text for their own `<font>` elements; when React later
+  removes that text or inserts next to it, the browser throws and React unmounts everything.
+  `src/lib/translationGuard.ts`, called first in `src/main.tsx`, makes those two DOM calls skip a node that's been
+  moved (the usual workaround, facebook/react#11538). Checked in a browser with React itself: without the guard both
+  cases blank the page with "NotFoundError: … not a child of this node"; with it the page stays. I couldn't reproduce
+  the exact Rewards moment headlessly (an imitated translator didn't hit it); the guard covers every such moment.
+- **Install instructions are gone once the app runs from the home screen:** Settings' Install section is hidden, and
+  the setup wizard skips its install step (its progress counts 6 steps then). In a browser they show as before.
+- **Peptides CR orders refused with "Prices moved while this cart was open"** (production, 17 December 2026). PCR's
+  409 now puts that sentence in `error` instead of the documented `price_changed` code (log: `orders: pcr order
+  refused (409 Los precios cambiaron mientras el carrito estaba abierto. Revise el nuevo total.)`), so the app never
+  quoted again and logged no figures. `isPriceChanged` in `netlify/lib/pcrOrders.ts` now takes any order-step 409
+  that isn't a redeem code; each one is logged as `orders: pcr-price_changed (try N; sent …; pcr …; keys: …)`
+  with the totals sent and the reply's field names and money figures. If PCR refuses on every try, the cause is on
+  PCR's side (its quote and its order check disagree); the week's "Deal of the Week" ($20 off from $200) is the
+  likely trigger, not confirmed.
+- **Each PCR size can have its own picture and COA.** PCR's list has one `image` and `coa_url` per product, so every
+  size showed the same vial (GHK-Cu 100 mg showed the 50 mg label). `fromPcrProduct` now takes a size's own
+  `sizes[].image` / `sizes[].coa_url` when PCR sends them (names asked of PCR's developer, 17 December 2026; not in
+  the list yet), else the product's as before.
+- **Why PCR refused: deals apply to exact names only.** The staging log (17 December 2026, the retry placed the
+  order): `sent 200/88472 [GHK-CU 100mgx2@100]; pcr 180/79625 …; pricing.promoDiscount=20`, same exchange rate. The
+  first quote, sent with our name "GHK-Cu 100 mg", priced it without the Deal of the Week; the order, sent with PCR's
+  exact "GHK-CU 100mg", was checked with the $20 off. The 409 also has `errorCode` next to the sentence in `error`.
+  The app now quotes a second time with PCR's exact names whenever they differ from ours, so the order goes in with
+  the deal's total on the first try; the 409 retry stays as a fallback.
+- **Peptides CR's real total, with its deal, before Place order.** The app can't price the deal itself (the deal's
+  product names don't match the list's, and the "as low as" prices don't follow the volume tiers), so it asks PCR:
+  `POST /api/orders/quote` (`netlify/functions/order-quote.ts`, 30 a minute, apart from the orders function's 5) runs
+  the same checks as an order, except the research box, and answers with PCR's `dryRun` quote as lines
+  (`pcrTotals` in `netlify/lib/pcrOrders.ts`): products (`subtotal`), the deal (`promoDiscount`, named after
+  `data.promotion.deal.name_en/es` when `dealOffer` is set), the volume discount, shipping, points and credit, total.
+  Lines that don't add up to PCR's total are left out. The checkout asks once the details are complete and again when
+  the products, payment, points and credit or address change, and shows the lines in its existing totals box above
+  Place order, whose button then carries the total; the placed order's summary shows the same lines. A quote needs a
+  real phone number (checked 17 December 2026), so it can't be shown in the cart. UPD has no quote: no change there.
+  Checked in a browser with a stand-in quote: "Products $200 · Deal of the Week −$20 · Shipping $0 · Total $180",
+  "Place order · $180", asked again when the payment changed, no order placed.

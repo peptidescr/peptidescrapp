@@ -18,6 +18,7 @@ import {
   paymentLinkFresh,
   paymentSentFor,
   placeOrder,
+  quoteOrder,
   readOrderResponse,
   saveCustomer,
   savePlacedOrder,
@@ -152,6 +153,36 @@ function stubStorage(): Map<string, string> {
   })
   return data
 }
+
+describe('quoteOrder', () => {
+  const form: CheckoutForm = { ...emptyCheckoutForm('pcr'), name: 'María', phone: '+506 8888 7777', email: 'm@example.com', line1: 'Casa 14', city: 'San José', idNumber: '123456789' }
+
+  it("asks the quote endpoint with the order's body and sign-in, and reads the deal's line", async () => {
+    let call: { url: string; body: Record<string, unknown>; headers: Record<string, string> } | undefined
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      call = { url, body: JSON.parse(String(init?.body)), headers: init?.headers as Record<string, string> }
+      return Response.json({ ok: true, totals: { currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }, { kind: 'bogus', amount: 5 }] } })
+    }) as unknown as typeof fetch
+    const totals = await quoteOrder([{ ref: 'ghk-cu-100-mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc' })
+    expect(call?.url).toBe('/api/orders/quote')
+    expect(call?.headers.Authorization).toBe('Bearer aaa.bbb.ccc')
+    expect(call?.body).toMatchObject({ items: [{ ref: 'ghk-cu-100-mg', qty: 2 }], paymentMethod: form.paymentMethod })
+    expect(totals).toEqual({ currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }] })
+  })
+
+  it('gives nothing without a sign-in, a quote, or a connection', async () => {
+    const never = (async () => {
+      throw new Error('should not be asked')
+    }) as unknown as typeof fetch
+    expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', never, {})).toBeNull()
+    const noQuote = (async () => Response.json({ ok: false, error: 'no-quote' }, { status: 404 })) as unknown as typeof fetch
+    expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', noQuote, { accessToken: 't' })).toBeNull()
+    const offline = (async () => {
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', offline, { accessToken: 't' })).toBeNull()
+  })
+})
 
 describe('the in-app payment and the balance', () => {
   it('shows only ChargX\'s own form inside the app', () => {

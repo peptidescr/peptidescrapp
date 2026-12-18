@@ -44,7 +44,7 @@
  */
 import { ordersAllowed, type AppEnvironment } from '../../src/lib/environment.ts'
 import type { CatalogueBrand, FetchLike, StorePrice } from './catalogue.ts'
-import { placePcrOrder } from './pcrOrders.ts'
+import { placePcrOrder, quotePcrOrder } from './pcrOrders.ts'
 
 // ---------------------------------------------------------------------------
 // Settings: is checkout on for this site, and with which credentials?
@@ -363,9 +363,23 @@ export interface RewardsApplied {
   freeDeliveryBy?: 'tier' | 'points'
 }
 
+/**
+ * A discount the store took off the products, named so the customer sees it: the store's deal (by its name when
+ * known), the volume discount (with its percentage), or another one.
+ */
+export interface OrderDiscount {
+  kind: 'deal' | 'volume' | 'other'
+  amount: number
+  name?: string
+  percent?: number
+}
+
 export interface OrderTotals {
   currency: StorePrice['currency']
   goods?: number
+  /** Between `goods` and `discount`: what the store took off the products (Peptides CR's quote). */
+  discounts?: OrderDiscount[]
+  /** What else came off: points and credit (named in `rewards`). */
   discount?: number
   shipping?: number
   total: number
@@ -679,13 +693,18 @@ function isSameOrigin(req: Request): boolean {
   }
 }
 
-export async function handleOrderRequest(
+/**
+ * The checks an order or a quote passes before it reaches the store: a POST of JSON from this site's own pages, on a
+ * site that takes orders, a valid order, and the customer's sign-in. A quote doesn't need the research-use box ticked
+ * yet: it's asked for to show the total before the customer places the order, and nothing is saved.
+ */
+async function readOrderRequest(
   req: Request,
   brand: CatalogueBrand,
   env: Record<string, string | undefined>,
   environment: AppEnvironment,
-  fetchFn: FetchLike,
-): Promise<Response> {
+  options: { quote?: boolean } = {},
+): Promise<Response | { settings: CheckoutSettings & { ok: true }; parsed: { ok: true; request: CheckoutRequest }; token: string }> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
   if (!isSameOrigin(req)) return new Response('Forbidden', { status: 403 })
   if (!(req.headers.get('content-type') ?? '').startsWith('application/json')) return reply({ ok: false, error: 'invalid', field: 'body' }, 415)
@@ -704,6 +723,7 @@ export async function handleOrderRequest(
   } catch {
     return reply({ ok: false, error: 'invalid', field: 'body' }, 400)
   }
+  if (options.quote && isRecord(input)) input = { ...input, researchUseAck: true }
   const parsed = parseCheckoutRequest(input, brand)
   if (!parsed.ok) return reply({ ok: false, error: 'invalid', field: parsed.field }, 400)
 
@@ -711,6 +731,51 @@ export async function handleOrderRequest(
   // November), so one without a sign-in isn't sent. That also covers spending rewards, which needs the account.
   const token = customerToken(req.headers.get('authorization'))
   if (!token) return reply({ ok: false, error: 'unauthorized' }, 401)
+  return { settings, parsed, token }
+}
+
+export type QuoteResponseBody =
+  | { ok: true; totals: OrderTotals }
+  | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unauthorized' | 'no-quote'; field?: string; message?: string; reason?: string }
+
+/**
+ * POST /api/orders/quote: what the store would charge for this order, without placing it, so the checkout shows the
+ * real total and its discounts (the store's deal by name) before the customer taps Place order. Peptides CR only (its
+ * `dryRun`); UPD has no quote, so 404 `no-quote`. The same body and checks as an order, apart from the research box.
+ */
+export async function handleQuoteRequest(
+  req: Request,
+  brand: CatalogueBrand,
+  env: Record<string, string | undefined>,
+  environment: AppEnvironment,
+  fetchFn: FetchLike,
+): Promise<Response> {
+  const send = (body: QuoteResponseBody, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+  if (brand !== 'pcr') return send({ ok: false, error: 'no-quote' }, 404)
+  const read = await readOrderRequest(req, brand, env, environment, { quote: true })
+  if (read instanceof Response) return read
+  const { parsed, token } = read
+  const result = await quotePcrOrder(fetchFn, parsed.request, token)
+  if (result.kind === 'quoted') return send({ ok: true, totals: result.totals }, 200)
+  if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
+  if (result.kind === 'refused') {
+    if (result.field === 'items' && !result.message) return send({ ok: false, error: 'invalid', field: 'items' }, 400)
+    return send({ ok: false, error: 'refused', ...(result.message ? { message: result.message } : {}), ...(result.reason ? { reason: result.reason } : {}) }, 422)
+  }
+  // A quote never places an order, so it can't come back placed or unconfirmed; anything else is no quote.
+  return send({ ok: false, error: 'refused', ...('reason' in result && result.reason ? { reason: result.reason } : {}) }, 422)
+}
+
+export async function handleOrderRequest(
+  req: Request,
+  brand: CatalogueBrand,
+  env: Record<string, string | undefined>,
+  environment: AppEnvironment,
+  fetchFn: FetchLike,
+): Promise<Response> {
+  const read = await readOrderRequest(req, brand, env, environment)
+  if (read instanceof Response) return read
+  const { settings, parsed, token } = read
 
   if (settings.brand === 'pcr') {
     const result = await placePcrOrder(fetchFn, parsed.request, token)

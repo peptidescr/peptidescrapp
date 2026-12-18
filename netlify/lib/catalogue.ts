@@ -270,6 +270,15 @@ export function fromPcrProduct(input: unknown): StoreProduct[] {
     if (sizes.length === 1) readListPrice(product, { ...raw, price: size.price })
     else setPrices(product, 'USD', amount(size.price), undefined)
     if (sizes.length === 1 && stock !== undefined) product.stock = stock
+    // The product's one picture and COA show one size (GHK-Cu 100 mg showed the 50 mg vial, 17 December 2026); a
+    // size's own `image` / `coa_url`, asked of PCR under those names, replace them when PCR sends them.
+    const sizeImage = httpsUrl(size.image)
+    if (sizeImage) {
+      product.imageUrl = sizeImage
+      product.thumbnailUrl = sizeImage
+    }
+    const sizeCoa = storeFileUrl(size.coa_url, PCR_SITE)
+    if (sizeCoa) product.coaUrl = sizeCoa
     products.push(product)
   }
   return products
@@ -306,10 +315,28 @@ function dedupeBySlug(products: StoreProduct[]): StoreProduct[] {
 
 /** Peptides CR: its site's own product endpoint, `{ data: { products: [...] } }`, one product per vial size. */
 export async function fetchPcrProducts(fetchFn: FetchLike): Promise<StoreProduct[]> {
+  return (await fetchPcrList(fetchFn)).products
+}
+
+/** A store deal's name in each language, as PCR's list gives it ("Deal of the Week" / "Oferta de la semana"). */
+export interface DealName {
+  en?: string
+  es?: string
+}
+
+/**
+ * Peptides CR's product list and the name of its current deal (`data.promotion.deal`, added 17 December 2026), for
+ * naming the deal's discount in an order's totals.
+ */
+export async function fetchPcrList(fetchFn: FetchLike): Promise<{ products: StoreProduct[]; deal?: DealName }> {
   const { body } = await getJson(fetchFn, PCR_PRODUCTS_URL)
-  const list = isRecord(body) && isRecord(body.data) ? body.data.products : undefined
-  if (!Array.isArray(list)) throw new Error('unexpected PCR response')
-  return dedupeBySlug(list.flatMap(fromPcrProduct))
+  const data = isRecord(body) && isRecord(body.data) ? body.data : undefined
+  if (!data || !Array.isArray(data.products)) throw new Error('unexpected PCR response')
+  const products = dedupeBySlug(data.products.flatMap(fromPcrProduct))
+  const deal = isRecord(data.promotion) && isRecord(data.promotion.deal) ? data.promotion.deal : undefined
+  const en = text(deal?.name_en, 60)
+  const es = text(deal?.name_es, 60)
+  return en || es ? { products, deal: { ...(en ? { en } : {}), ...(es ? { es } : {}) } } : { products }
 }
 
 /** USA Peptide Depot: its site's own product endpoint, `{ data: { products: [...] } }`. */

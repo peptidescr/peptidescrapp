@@ -2,10 +2,13 @@
  * Promotional push notifications, written and sent by the marketing lead from /admin/promotions (the user,
  * 9 December 2026). Each brand's site has its own list of phones and its own promotions.
  *
- * - Who gets them: every phone that allowed notifications. There is no separate opt-in (the user's call). The app
- *   registers the phone, with its language, through its usual reminder sync (handleScheduleRequest). A customer
- *   stops them by turning the app's notifications off; the push service then says the phone is gone and it is
- *   dropped here.
+ * - Who gets them: every phone that allowed notifications. There is no separate opt-in (the user's call), and since
+ *   17 December 2026 no wait for the sign-in or the terms either: the marketing lead sees and reaches every phone with
+ *   notifications on. The app registers the phone, with its language, through its usual reminder sync
+ *   (handleScheduleRequest) as soon as it opens (startPushSignUp in src/lib/push.ts). Phones already on the reminder
+ *   list join too, without their language (adoptReminderPhones), so ones that haven't opened the app since still
+ *   count. A customer stops them by turning the app's notifications off; the push service then says the phone is
+ *   gone and it is dropped here.
  * - The page signs in with PROMO_ADMIN_PASSWORD (Netlify env var, per site). Without it the page says it isn't set up.
  * - Send now only (v1). "Send to everyone" snapshots the phone list, marks the promotion `sending` and starts
  *   delivering it in that same request (sendPromotions), in batches, saving its place after each one. A list too long
@@ -22,7 +25,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { getBrand } from '../../src/brand/brands.ts'
 import type { CatalogueBrand } from './catalogue.ts'
-import { isGone, type KeyValueStore, type SubscriberStore } from './pushHandlers.ts'
+import { isGone, type KeyValueStore, type ScheduleStore, type SubscriberStore } from './pushHandlers.ts'
 import { parseSubscription, type PushLang, type PushSubscriptionData } from './pushLogic.ts'
 
 /** Phones show about this much of a title before cutting it off. */
@@ -191,6 +194,8 @@ export interface AdminDeps {
   promotions: PromotionStore
   queues: QueueStore
   subscribers: SubscriberStore
+  /** The reminder list: its phones allowed notifications too (adoptReminderPhones). */
+  schedules?: ScheduleStore
   /** PROMO_ADMIN_PASSWORD. */
   password: string | undefined
   /** VAPID_PUBLIC_KEY, so the page can subscribe the phone it is open on for a test. */
@@ -207,6 +212,33 @@ export interface AdminDeps {
 
 function reply(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+}
+
+/** Phones read at once when adopting reminder phones. */
+const ADOPT_CHUNK = 25
+
+/**
+ * Puts the phones on the reminder list that aren't on the promotions list yet onto it: they allowed notifications,
+ * but haven't opened the app since it started signing phones up for promotions. They have no language yet, so they
+ * get the brand's first one until the app sends theirs. Both lists key a phone the same way (endpointKey).
+ */
+export async function adoptReminderPhones(subscribers: SubscriberStore, schedules: ScheduleStore | undefined, now: number): Promise<number> {
+  if (!schedules) return 0
+  const [known, reminders] = await Promise.all([subscribers.keys(), schedules.keys()])
+  const have = new Set(known)
+  const missing = reminders.filter((key) => !have.has(key))
+  let adopted = 0
+  for (let i = 0; i < missing.length; i += ADOPT_CHUNK) {
+    await Promise.all(
+      missing.slice(i, i + ADOPT_CHUNK).map(async (key) => {
+        const stored = await schedules.get(key)
+        if (!stored?.subscription) return
+        await subscribers.set(key, { subscription: stored.subscription, updatedAt: now })
+        adopted++
+      }),
+    )
+  }
+  return adopted
 }
 
 function sameOrigin(req: Request): boolean {
@@ -235,6 +267,7 @@ export async function handleAdminRequest(req: Request, deps: AdminDeps): Promise
   if (!passwordMatches(given, deps.password)) return reply({ ok: false, error: 'wrong_password' }, 401)
 
   if (req.method === 'GET') {
+    await adoptReminderPhones(deps.subscribers, deps.schedules, now)
     const [phones, keys] = await Promise.all([deps.subscribers.keys(), deps.promotions.keys()])
     const promotions = (await Promise.all(keys.map((k) => deps.promotions.get(k)))).filter((p): p is Promotion => p !== null)
     promotions.sort((a, b) => b.createdAt - a.createdAt)
@@ -314,6 +347,7 @@ export async function handleAdminRequest(req: Request, deps: AdminDeps): Promise
     case 'send': {
       if (!found) return reply({ ok: false, error: 'not_found' }, 404)
       if (found.value.status !== 'draft') return reply({ ok: false, error: 'already_sent' }, 409)
+      await adoptReminderPhones(deps.subscribers, deps.schedules, now)
       const phones = await deps.subscribers.keys()
       if (phones.length === 0) return reply({ ok: false, error: 'no_phones' }, 409)
       // The phone list first, so a promotion marked sending always has one.
@@ -353,6 +387,8 @@ export async function sendPromotions(deps: {
   promotions: PromotionStore
   queues: QueueStore
   subscribers: SubscriberStore
+  /** A phone the push service says is gone leaves the reminder list too, or it would be adopted back. */
+  schedules?: ScheduleStore
   send: PushSender
   clock?: () => number
   budgetMs?: number
@@ -393,7 +429,7 @@ export async function sendPromotions(deps: {
             sent += 1
           } catch (err) {
             if (isGone(err)) {
-              await deps.subscribers.delete(key)
+              await Promise.all([deps.subscribers.delete(key), deps.schedules?.delete(key)])
               removed += 1
             } else {
               failed += 1

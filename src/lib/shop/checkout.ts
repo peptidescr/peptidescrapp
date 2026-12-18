@@ -108,9 +108,20 @@ export interface RewardsApplied {
   freeDeliveryBy?: 'tier' | 'points'
 }
 
+/** A discount the store took off the products: its deal (by name when known), the volume discount, or another. */
+export interface OrderDiscount {
+  kind: 'deal' | 'volume' | 'other'
+  amount: number
+  name?: string
+  percent?: number
+}
+
 export interface OrderTotals {
   currency: ShopCurrency
   goods?: number
+  /** Between `goods` and `discount`: what the store took off the products (Peptides CR's quote). */
+  discounts?: OrderDiscount[]
+  /** What else came off: points and credit (named in `rewards`). */
   discount?: number
   shipping?: number
   total: number
@@ -142,6 +153,19 @@ function readTotals(value: unknown): OrderTotals | undefined {
   if (!isRecord(value) || (value.currency !== 'USD' && value.currency !== 'CRC') || typeof value.total !== 'number') return undefined
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
   const totals: OrderTotals = { currency: value.currency, total: value.total, goods: num(value.goods), discount: num(value.discount), shipping: num(value.shipping) }
+  if (Array.isArray(value.discounts)) {
+    const discounts = value.discounts
+      .filter(isRecord)
+      .slice(0, 6)
+      .flatMap((d): OrderDiscount[] => {
+        const amount = num(d.amount)
+        if (!amount || (d.kind !== 'deal' && d.kind !== 'volume' && d.kind !== 'other')) return []
+        const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 60) : undefined
+        const percent = num(d.percent)
+        return [{ kind: d.kind, amount, ...(name ? { name } : {}), ...(percent ? { percent } : {}) }]
+      })
+    if (discounts.length > 0) totals.discounts = discounts
+  }
   if (isRecord(value.rewards)) {
     const r = value.rewards
     const applied: RewardsApplied = {}
@@ -234,14 +258,9 @@ export interface OrderExtras {
   accessToken?: string | null
 }
 
-export async function placeOrder(
-  cart: readonly CartLine[],
-  form: CheckoutForm,
-  locale: Locale,
-  fetchFn: typeof fetch = fetch,
-  { promoCode, accessToken, redeem, ref }: OrderExtras = {},
-): Promise<OrderResult> {
-  const body = {
+/** The body an order (and its quote) is sent with. */
+function orderBody(cart: readonly CartLine[], form: CheckoutForm, locale: Locale, { promoCode, accessToken, redeem, ref }: OrderExtras) {
+  return {
     items: cart.map(({ ref, qty }) => ({ ref, qty })),
     customer: {
       name: form.name.trim(),
@@ -264,6 +283,17 @@ export async function placeOrder(
     ...(redeem && accessToken && (redeem.points || redeem.creditUsd || redeem.rewards?.length) ? { redeem } : {}),
     ...(ref ? { ref } : {}),
   }
+}
+
+export async function placeOrder(
+  cart: readonly CartLine[],
+  form: CheckoutForm,
+  locale: Locale,
+  fetchFn: typeof fetch = fetch,
+  extras: OrderExtras = {},
+): Promise<OrderResult> {
+  const body = orderBody(cart, form, locale, extras)
+  const { accessToken } = extras
   let response: Response
   try {
     response = await fetchFn('/api/orders', {
@@ -287,6 +317,35 @@ export async function placeOrder(
     // Not JSON: read as unconfirmed below.
   }
   return readOrderResponse(response.status, json)
+}
+
+/**
+ * What the store would charge for this order, before it's placed (Peptides CR's quote: nothing is saved), with each
+ * discount on its own line. Null when there's no quote: another store, no connection, or the store said no (placing
+ * the order then shows why).
+ */
+export async function quoteOrder(
+  cart: readonly CartLine[],
+  form: CheckoutForm,
+  locale: Locale,
+  fetchFn: typeof fetch = fetch,
+  extras: OrderExtras = {},
+  signal?: AbortSignal,
+): Promise<OrderTotals | null> {
+  if (!extras.accessToken) return null
+  try {
+    const response = await fetchFn('/api/orders/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${extras.accessToken}` },
+      body: JSON.stringify(orderBody(cart, form, locale, extras)),
+      ...(signal ? { signal } : {}),
+    })
+    if (!response.ok) return null
+    const json: unknown = await response.json()
+    return isRecord(json) && json.ok === true ? (readTotals(json.totals) ?? null) : null
+  } catch {
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------

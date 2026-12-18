@@ -9,6 +9,7 @@
  *   2. The order: the same body without dryRun, with `order.total_usd/total_crc` set to the quote's `pricing`
  *      totals. PCR checks them against the shelf price and applies the rewards itself. 409 price_changed means PCR's
  *      exchange rate refreshed in between (about hourly): a fresh quote, then the order with its totals (done once).
+ *      Since 17 December 2026 PCR's 409 can carry a sentence in `error` instead of the code; see isPriceChanged.
  *
  * The reply has `orderNumber`, `totalUsd`, `totalCrc`, `rewards`, and `paymentToken` (card: PCR's pay-card page)
  * or `bankPaymentToken` (SINPE or bank transfer: its pay-bank page). Errors: 400 with `fields`, 401, 403
@@ -20,13 +21,14 @@
  *
  * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
  * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
- * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order sends only
- * the customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). PCR's deals apply only to
+ * exact names, so when a name differs the app quotes again with PCR's names; the real order sends only the
+ * customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
  * line; PCR's server adds that to the order itself and ignores one sent (its developer, 1 December 2026).
  */
 import { randomUUID } from 'node:crypto'
-import { fetchPcrProducts, type FetchLike, type StoreProduct } from './catalogue.ts'
-import type { CheckoutRequest, OrderTotals, Redeem } from './checkout.ts'
+import { fetchPcrList, type DealName, type FetchLike, type StoreProduct } from './catalogue.ts'
+import type { CheckoutRequest, OrderDiscount, OrderTotals, Redeem } from './checkout.ts'
 import { readRewardsApplied } from './checkout.ts'
 
 export const PCR_API = 'https://catalog.peptidescostarica.net'
@@ -104,9 +106,11 @@ function refusalMessage(body: unknown): string | undefined {
   return clean(fieldMessage) ?? clean(b.message) ?? clean(error)
 }
 
+/** PCR's code: `errorCode` when it sends one (17 December 2026, with a sentence in `error`), else `error`. */
 function errorCode(body: unknown): string | undefined {
-  const e = payload(body).error
-  return typeof e === 'string' ? e : undefined
+  const b = payload(body)
+  if (typeof b.errorCode === 'string' && b.errorCode.trim()) return b.errorCode
+  return typeof b.error === 'string' ? b.error : undefined
 }
 
 interface Pricing {
@@ -173,9 +177,23 @@ async function post(fetchFn: FetchLike, token: string, body: Record<string, unkn
   return { status: response.status, json }
 }
 
+/** PCR's 409 codes that aren't about the price; at the order step they stay refusals. */
+const REDEEM_CODES = new Set(['redeem_refused', 'redeem_changed'])
+
 /**
- * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's (product names,
- * quantities and prices only; no customer data).
+ * Whether the order step's answer says the price moved. PCR documented `409 { error: "price_changed" }`; on 17
+ * December 2026 its `error` was a sentence instead ("Los precios cambiaron mientras el carrito estaba abierto. Revise
+ * el nuevo total."), so the app stopped quoting again. Any 409 that isn't a redeem code now counts.
+ */
+function isPriceChanged(status: number, json: unknown): boolean {
+  if (status !== 409) return false
+  const b = payload(json)
+  return ![b.error, b.errorCode, b.code, b.error_code].some((c) => typeof c === 'string' && REDEEM_CODES.has(c))
+}
+
+/**
+ * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's, the reply's field
+ * names, and its money figures (product names, quantities and prices only; no customer data).
  */
 function priceChangedReason(attempt: number, items: { product: string; qty: number; price: number }[], sent: Pricing, body: Record<string, unknown>): string {
   const list = (raw: unknown) =>
@@ -187,9 +205,15 @@ function priceChangedReason(attempt: number, items: { product: string; qty: numb
           .join(', ')
       : 'none'
   const theirs = isRecord(body.pricing) ? body.pricing : {}
-  const fresh = readPricing(theirs)
-  const keys = Object.keys(isRecord(body.pricing) ? body.pricing : body).slice(0, 12).join(',')
-  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : `no totals, keys: ${keys}`} [${list(theirs.items)}])`
+  const fresh = readPricing(theirs) ?? readPricing(body)
+  const figures = (record: Record<string, unknown>, prefix: string) =>
+    Object.entries(record)
+      .filter(([k, v]) => typeof v === 'number' && /total|price|amount|usd|crc|rate|discount|deal|promo|shipping|saving/i.test(k))
+      .slice(0, 8)
+      .map(([k, v]) => `${prefix}${k.slice(0, 30)}=${String(v)}`)
+  const money = [...figures(body, ''), ...figures(theirs, 'pricing.')].join(',')
+  const keys = [...Object.keys(body), ...Object.keys(theirs).map((k) => `pricing.${k}`)].slice(0, 16).join(',')
+  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : 'no totals'} [${list(theirs.items)}]; keys: ${keys}${money ? `; ${money}` : ''})`
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f<>]/g, ' ')
     .slice(0, 600)
@@ -274,16 +298,29 @@ async function getQuote(
  * Quotes and places a Peptides CR app order. Prices and names come from PCR's own product list, read here, never
  * from the app.
  */
-export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<PcrOrderResult> {
-  let products: StoreProduct[]
+interface Quoted {
+  quote: Record<string, unknown>
+  pricing: Pricing
+  /** The customer's products with PCR's exact names, as the order sends them. */
+  items: { product: string; qty: number; price: number }[]
+  orderNumber: string
+  deal?: DealName
+}
+
+/**
+ * The quote an order is placed with: names and prices from PCR's own list (never from the app), then a `dryRun`.
+ * Nothing is saved.
+ */
+async function quoteForOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<Quoted | PcrOrderResult> {
+  let list: { products: StoreProduct[]; deal?: DealName }
   try {
-    products = await fetchPcrProducts(fetchFn)
+    list = await fetchPcrList(fetchFn)
   } catch (err) {
     console.error('orders: pcr product list failed:', err instanceof Error ? err.message : 'error')
     return { kind: 'refused' }
   }
-  const byRef = new Map(products.filter((p) => p.orderRef).map((p) => [p.orderRef!, p]))
-  let items: { product: string; qty: number; price: number }[] = []
+  const byRef = new Map(list.products.filter((p) => p.orderRef).map((p) => [p.orderRef!, p]))
+  const items: { product: string; qty: number; price: number }[] = []
   for (const { ref, qty } of request.items) {
     const product = byRef.get(ref)
     if (!product?.price || product.price.currency !== 'USD') return { kind: 'refused', field: 'items' }
@@ -295,7 +332,80 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   if ('kind' in quoted) return quoted
   let { quote, pricing } = quoted
   // Only the customer's products, with PCR's exact names; PCR adds its free gift itself (and ignores one sent).
-  items = pcrExactNames(items, quote.pricing)
+  const exact = pcrExactNames(items, quote.pricing)
+  if (exact.some((item, i) => item.product !== items[i]!.product)) {
+    // PCR prices a loosely named item but applies its deals only by exact name: "GHK-Cu 100 mg" ×2 was quoted at $200,
+    // and the order, sent as "GHK-CU 100mg", was checked against $180 with the Deal of the Week's $20 off (409, 17
+    // December 2026). So quote again with PCR's names before placing; the quote saves nothing.
+    const again = await getQuote(fetchFn, request, exact, orderNumber, token)
+    if ('kind' in again) return again
+    ;({ quote, pricing } = again)
+  }
+  return { quote, pricing, items: pcrExactNames(exact, quote.pricing), orderNumber, ...(list.deal ? { deal: list.deal } : {}) }
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * The totals of PCR's quote, line by line, so the customer sees each discount: products (`pricing.subtotal`), the
+ * volume discount (`volumeDiscountAmount`, `volumeDiscountPct`), the deal (`promoDiscount`, named after the list's
+ * deal when `dealOffer` says one applied: "spend" on 17 December 2026), other savings (`businessSavings`), shipping,
+ * then points and credit (`pricing.totalUsd` less `totalUsd`) and the total. `total` replaces the quote's when the
+ * order's own reply gives one. Lines that don't add up to the total are left out rather than shown wrong.
+ */
+export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undefined, lang: 'es' | 'en', total?: number): OrderTotals | undefined {
+  const charged = total ?? money(quote.totalUsd)
+  if (charged === undefined) return undefined
+  const p = isRecord(quote.pricing) ? quote.pricing : {}
+  const totals: OrderTotals = { currency: 'USD', total: charged }
+  const shipping = money(quote.shippingUsd) ?? money(p.shipping)
+  if (shipping !== undefined) totals.shipping = shipping
+  const beforeRewards = money(p.totalUsd) ?? money(p.total)
+  if (beforeRewards !== undefined && beforeRewards - charged >= 0.01) totals.discount = cents(beforeRewards - charged)
+  const applied = readRewardsApplied(quote.rewards)
+  if (applied) totals.rewards = applied
+
+  const goods = money(p.subtotal)
+  if (goods === undefined) return totals
+  const discounts: OrderDiscount[] = []
+  const volume = money(p.volumeDiscountAmount)
+  if (volume) {
+    const percent = money(p.volumeDiscountPct)
+    discounts.push({ kind: 'volume', amount: cents(volume), ...(percent ? { percent } : {}) })
+  }
+  const promo = money(p.promoDiscount)
+  if (promo) {
+    const isDeal = typeof p.dealOffer === 'string' && p.dealOffer.trim() !== ''
+    const name = isDeal ? (lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)) : undefined
+    discounts.push({ kind: isDeal ? 'deal' : 'other', amount: cents(promo), ...(name ? { name } : {}) })
+  }
+  const other = money(p.businessSavings)
+  if (other) discounts.push({ kind: 'other', amount: cents(other) })
+  const lines = goods - discounts.reduce((sum, d) => sum + d.amount, 0) + (shipping ?? 0) - (totals.discount ?? 0)
+  if (Math.abs(lines - charged) >= 0.01) {
+    console.error(`orders: pcr quote lines don't add up (${cents(lines)} against ${charged}); shown without them`)
+    return totals
+  }
+  return { ...totals, goods, ...(discounts.length ? { discounts } : {}) }
+}
+
+/** The totals PCR would charge for this order, from a quote (nothing is saved), for the app to show before placing it. */
+export async function quotePcrOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<{ kind: 'quoted'; totals: OrderTotals } | PcrOrderResult> {
+  const quoted = await quoteForOrder(fetchFn, request, token)
+  if ('kind' in quoted) return quoted
+  const totals = pcrTotals(quoted.quote, quoted.deal, request.language)
+  return totals ? { kind: 'quoted', totals } : { kind: 'refused', reason: 'pcr-quote-no-total' }
+}
+
+/**
+ * Quotes and places a Peptides CR app order. Prices and names come from PCR's own product list, read here, never
+ * from the app.
+ */
+export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<PcrOrderResult> {
+  const quoted = await quoteForOrder(fetchFn, request, token)
+  if ('kind' in quoted) return quoted
+  let { quote, pricing, items } = quoted
+  const { orderNumber, deal } = quoted
 
   let placed: Record<string, unknown> | undefined
   for (let attempt = 0; attempt < 2 && !placed; attempt++) {
@@ -309,14 +419,12 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
       console.error('orders: pcr order request failed:', name)
       return { kind: 'unconfirmed', reason: name === 'TimeoutError' ? 'pcr-timeout' : `pcr-request-${name.slice(0, 40)}` }
     }
-    if (status === 409 && errorCode(json) === 'price_changed') {
+    if (isPriceChanged(status, json)) {
       // PCR's exchange rate refreshed (about hourly) between the quote and the order: quote again, as PCR's
-      // developer said, and place with the new quote's totals. Nothing was saved.
-      if (attempt === 1) {
-        const reason = priceChangedReason(attempt, items, pricing, payload(json))
-        console.error(`orders: ${reason}`)
-        return { kind: 'refused', message: refusalMessage(json), reason }
-      }
+      // developer said, and place with the new quote's totals. Nothing was saved. Logged each time, with figures.
+      const reason = priceChangedReason(attempt, items, pricing, payload(json))
+      console.error(`orders: ${reason}`)
+      if (attempt === 1) return { kind: 'refused', message: refusalMessage(json), reason }
       const again = await getQuote(fetchFn, request, items, orderNumber, token)
       if ('kind' in again) return again
       ;({ quote, pricing } = again)
@@ -344,17 +452,10 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   }
   const total = money(placed.totalUsd) ?? money(quote.totalUsd)
   const result: PcrOrderResult & { kind: 'placed' } = { kind: 'placed', orderNumber: confirmed }
-  if (total !== undefined) {
-    const totals: OrderTotals = { currency: 'USD', total }
-    const shipping = money(quote.shippingUsd)
-    if (shipping !== undefined) totals.shipping = shipping
-    const saved = Math.round((pricing.totalUsd - total) * 100) / 100
-    if (saved > 0) totals.discount = saved
-    const applied = readRewardsApplied(placed.rewards ?? quote.rewards)
-    if (applied) totals.rewards = applied
-    result.totals = totals
-  }
   const lang = request.language
+  // The quote's lines (the deal by name), with the order's own total and rewards.
+  const totals = pcrTotals({ ...quote, rewards: placed.rewards ?? quote.rewards }, deal, lang, total)
+  if (totals) result.totals = totals
   if (request.paymentMethod === 'card' && typeof placed.paymentToken === 'string' && PAY_TOKEN.test(placed.paymentToken)) {
     result.paymentUrl = payCardUrl(confirmed, placed.paymentToken, lang)
   } else if (
