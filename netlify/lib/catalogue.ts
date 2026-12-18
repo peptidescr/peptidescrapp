@@ -270,6 +270,15 @@ export function fromPcrProduct(input: unknown): StoreProduct[] {
     if (sizes.length === 1) readListPrice(product, { ...raw, price: size.price })
     else setPrices(product, 'USD', amount(size.price), undefined)
     if (sizes.length === 1 && stock !== undefined) product.stock = stock
+    // The product's one picture and COA show one size (GHK-Cu 100 mg showed the 50 mg vial, 17 December 2026); a
+    // size's own `image` / `coa_url`, asked of PCR under those names, replace them when PCR sends them.
+    const sizeImage = httpsUrl(size.image)
+    if (sizeImage) {
+      product.imageUrl = sizeImage
+      product.thumbnailUrl = sizeImage
+    }
+    const sizeCoa = storeFileUrl(size.coa_url, PCR_SITE)
+    if (sizeCoa) product.coaUrl = sizeCoa
     products.push(product)
   }
   return products

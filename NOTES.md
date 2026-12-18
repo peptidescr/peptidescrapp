@@ -3351,3 +3351,7 @@ as before.
   with the totals sent and the reply's field names and money figures. If PCR refuses on every try, the cause is on
   PCR's side (its quote and its order check disagree); the week's "Deal of the Week" ($20 off from $200) is the
   likely trigger, not confirmed.
+- **Each PCR size can have its own picture and COA.** PCR's list has one `image` and `coa_url` per product, so every
+  size showed the same vial (GHK-Cu 100 mg showed the 50 mg label). `fromPcrProduct` now takes a size's own
+  `sizes[].image` / `sizes[].coa_url` when PCR sends them (names asked of PCR's developer, 17 December 2026; not in
+  the list yet), else the product's as before.
