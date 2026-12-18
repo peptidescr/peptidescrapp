@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { FetchLike } from './catalogue.ts'
-import { handleOrderRequest, parseCheckoutRequest } from './checkout.ts'
-import { buildPcrOrderBody, newPcrOrderNumber, placePcrOrder, RESEARCH_ACK_VERSION } from './pcrOrders.ts'
+import { handleOrderRequest, handleQuoteRequest, parseCheckoutRequest } from './checkout.ts'
+import { buildPcrOrderBody, newPcrOrderNumber, pcrTotals, placePcrOrder, quotePcrOrder, RESEARCH_ACK_VERSION } from './pcrOrders.ts'
 
 // Trimmed from PCR's real product list (November 2026): GLPTZ in seven sizes ($155 for 10 mg), BAC Water in two.
 const products: unknown = JSON.parse(readFileSync(new URL('./fixtures/pcr-products.json', import.meta.url), 'utf8'))
@@ -281,5 +281,105 @@ describe('handleOrderRequest for Peptides CR', () => {
       throw new DOMException('timed out', 'TimeoutError')
     }
     expect(await (await handleOrderRequest(post(input()), 'pcr', {}, 'staging', pcr(quote, lost).fetchFn)).json()).toEqual({ ok: false, error: 'unconfirmed', reason: 'pcr-timeout' })
+  })
+})
+
+// PCR's quote for 2 × GHK-CU 100mg during the Deal of the Week, as it answered on 17 December 2026 (trimmed).
+const DEAL_QUOTE = {
+  totalUsd: 180,
+  shippingUsd: 0,
+  pricing: {
+    subtotal: 200,
+    volumeDiscountPct: 0,
+    volumeDiscountAmount: 0,
+    promoDiscount: 20,
+    dealOffer: 'spend',
+    promoApplied: false,
+    businessSavings: 0,
+    shipping: 0,
+    total: 180,
+    totalUsd: 180,
+    totalCrc: 79625,
+  },
+}
+const DEAL = { en: 'Deal of the Week', es: 'Oferta de la semana' }
+
+describe('pcrTotals', () => {
+  it("names the deal's discount in the order's language, between the products and the total", () => {
+    expect(pcrTotals(DEAL_QUOTE, DEAL, 'es')).toEqual({
+      currency: 'USD',
+      total: 180,
+      shipping: 0,
+      goods: 200,
+      discounts: [{ kind: 'deal', amount: 20, name: 'Oferta de la semana' }],
+    })
+    expect(pcrTotals(DEAL_QUOTE, DEAL, 'en')?.discounts).toEqual([{ kind: 'deal', amount: 20, name: 'Deal of the Week' }])
+    // No deal name in the list: still a deal, named by the app.
+    expect(pcrTotals(DEAL_QUOTE, undefined, 'en')?.discounts).toEqual([{ kind: 'deal', amount: 20 }])
+  })
+
+  it('shows the volume discount with its percentage, and points and credit as the rest', () => {
+    const volume = {
+      totalUsd: 395,
+      shippingUsd: 0,
+      rewards: { creditUsd: 30 },
+      pricing: { subtotal: 500, volumeDiscountPct: 15, volumeDiscountAmount: 75, promoDiscount: 0, dealOffer: null, shipping: 0, total: 425, totalUsd: 425 },
+    }
+    expect(pcrTotals(volume, DEAL, 'en')).toEqual({
+      currency: 'USD',
+      total: 395,
+      shipping: 0,
+      discount: 30,
+      rewards: { creditUsd: 30 },
+      goods: 500,
+      discounts: [{ kind: 'volume', amount: 75, percent: 15 }],
+    })
+  })
+
+  it("leaves the lines out when they don't add up to PCR's total, rather than show them wrong", () => {
+    const odd = { ...DEAL_QUOTE, totalUsd: 170, pricing: { ...DEAL_QUOTE.pricing, total: 170, totalUsd: 170 } }
+    expect(pcrTotals(odd, DEAL, 'en')).toEqual({ currency: 'USD', total: 170, shipping: 0 })
+    expect(pcrTotals({}, DEAL, 'en')).toBeUndefined()
+  })
+})
+
+describe('quoting a PCR order before it is placed', () => {
+  const dealQuote: Reply = () => Response.json(DEAL_QUOTE)
+
+  it('answers with the totals of a dry run and never places the order', async () => {
+    const net = pcr(dealQuote)
+    expect(await quotePcrOrder(net.fetchFn, request(), TOKEN)).toEqual({
+      kind: 'quoted',
+      totals: { currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20 }] },
+    })
+    expect(net.orders().every((o) => o.body!.dryRun === true)).toBe(true)
+  })
+
+  it('has its own endpoint: no research box needed yet, a sign-in needed, and none for UPD', async () => {
+    const SITE = 'https://app.example.com'
+    const post = (body: unknown, auth = true) =>
+      new Request(`${SITE}/api/orders/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: SITE, ...(auth ? { Authorization: `Bearer ${TOKEN}` } : {}) },
+        body: JSON.stringify(body),
+      })
+    const net = pcr(dealQuote)
+    const res = await handleQuoteRequest(post(input({ researchUseAck: false })), 'pcr', {}, 'production', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, totals: { total: 180, discounts: [{ kind: 'deal', amount: 20 }] } })
+    expect(net.orders()).toHaveLength(1)
+    expect(net.orders()[0]!.body!.dryRun).toBe(true)
+    expect((await handleQuoteRequest(post(input(), false), 'pcr', {}, 'production', pcr().fetchFn)).status).toBe(401)
+    const upd = await handleQuoteRequest(post(input()), 'upd', {}, 'staging', pcr().fetchFn)
+    expect(upd.status).toBe(404)
+    expect(await upd.json()).toEqual({ ok: false, error: 'no-quote' })
+    // From another site: refused before anything is asked.
+    const elsewhere = new Request(`${SITE}/api/orders/quote`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{}' })
+    expect((await handleQuoteRequest(elsewhere, 'pcr', {}, 'production', pcr().fetchFn)).status).toBe(403)
+  })
+
+  it("puts the deal's line on the placed order too", async () => {
+    const result = await placePcrOrder(pcr(dealQuote, placed({ totalUsd: 180, rewards: undefined })).fetchFn, request(), TOKEN)
+    expect(result.kind === 'placed' && result.totals).toEqual({ currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20 }] })
   })
 })

@@ -1,5 +1,5 @@
 import { Check, CircleAlert, ExternalLink, Loader2, MessageCircle, Trash2, UserRound } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BRAND } from '@/brand'
 import { Button } from '@/components/ui/button'
@@ -25,10 +25,12 @@ import {
   paidOnStorePage,
   paymentMethodsFor,
   placeOrder,
+  quoteOrder,
   saveCustomer,
   savePlacedOrder,
   type CheckoutField,
   type CheckoutForm,
+  type OrderDiscount,
   type OrderTotals,
   type PlacedOrder,
 } from '../../lib/shop/checkout'
@@ -46,6 +48,44 @@ import { PaymentFrame } from './PaymentFrame'
 import { StoreAccountForms, type AccountMode } from './StoreSignIn'
 
 type Step = 'cart' | 'confirm' | 'details' | 'result'
+
+/**
+ * Peptides CR quotes an order before it's placed (its `dryRun`), so the checkout shows its real total, with its deal
+ * and volume discount by name, above Place order. UPD has no quote: its checkout shows the estimate as before.
+ */
+const QUOTES = BRAND.id === 'pcr'
+/** How long the details must rest before the quote is asked for (typing an address doesn't ask at every key). */
+const QUOTE_WAIT_MS = 700
+
+type Quote = { status: 'loading' } | { status: 'ready'; totals: OrderTotals } | null
+
+/**
+ * The store's quote for the order described by `key` (null: none to ask for), asked a moment after `key` last
+ * changed. A quote for an earlier `key` is never shown.
+ */
+function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise<OrderTotals | null>): Quote {
+  const [answer, setAnswer] = useState<{ key: string; totals: OrderTotals | null } | null>(null)
+  const askRef = useRef(ask)
+  useEffect(() => {
+    askRef.current = ask
+  })
+  useEffect(() => {
+    if (key === null) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      void askRef.current(controller.signal).then((totals) => {
+        if (!controller.signal.aborted) setAnswer({ key, totals })
+      })
+    }, QUOTE_WAIT_MS)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [key])
+  if (key === null) return null
+  if (answer?.key !== key) return { status: 'loading' }
+  return answer.totals ? { status: 'ready', totals: answer.totals } : null
+}
 
 /** Both stores refuse app orders from customers who aren't signed in (guest orders are blocked from the app). */
 const SIGN_IN_TO_ORDER = true
@@ -129,6 +169,31 @@ export function CheckoutSheet({
   // Signed in: the order goes under the account's email, the only one UPD gives rewards to.
   const effective = customer ? { ...form, email: customer.email } : form
   const invalid = showErrors ? firstInvalidField(effective, BRAND.id) : null
+
+  // The store's own total, asked for once the details are complete (the research box aside) and again when anything
+  // that could change the price does: the products, payment, points and credit, or the address.
+  const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
+  const quoteKey =
+    QUOTES && (step === 'details' || step === 'confirm') && !(SIGN_IN_TO_ORDER && !customer) && view.lines.length > 0 && !firstInvalidField({ ...effective, researchUseAck: true }, BRAND.id)
+      ? JSON.stringify([
+          view.lines.map(({ line }) => [line.ref, line.qty]),
+          effective.paymentMethod,
+          quoteRedeem ?? null,
+          [effective.line1, effective.line2, effective.city, effective.region, effective.postalCode].map((v) => v.trim()),
+          locale,
+        ])
+      : null
+  const quote = useOrderQuote(quoteKey, async (signal) =>
+    quoteOrder(
+      view.lines.map(({ line }) => line),
+      effective,
+      locale,
+      fetch,
+      { ref: currentReferral(), accessToken: await storeAccessToken(), ...(quoteRedeem ? { redeem: quoteRedeem } : {}) },
+      signal,
+    ),
+  )
+  const quotedTotal = quote?.status === 'ready' ? formatPrice({ currency: quote.totals.currency, amount: quote.totals.total }, locale) : null
   const update = <K extends keyof CheckoutForm>(key: K, value: CheckoutForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
     setProblem(null)
@@ -342,17 +407,24 @@ export function CheckoutSheet({
                   ))}
                 </ul>
                 {view.unavailable.length > 0 && <p className="text-xs text-muted-foreground">{t('checkout.someUnavailable', { count: view.unavailable.length })}</p>}
-                {applied > 0 && view.subtotal && (
-                  <div className="flex items-baseline justify-between gap-3 text-sm text-positive">
-                    <span>{t('checkout.balanceApplied')}</span>
-                    <span className="font-semibold tabular-nums">−{formatPrice({ currency: view.subtotal.currency, amount: applied }, locale)}</span>
-                  </div>
-                )}
-                {view.subtotal && (
-                  <div className="flex items-baseline justify-between border-t border-border pt-3">
-                    <span className="font-display font-bold text-foreground">{t('checkout.estimatedTotal')}</span>
-                    <span className="font-display text-[1.375rem] font-bold tabular-nums text-foreground">{formatPrice(estimate(view.subtotal, applied), locale)}</span>
-                  </div>
+                {quote?.status === 'ready' ? (
+                  <TotalsList totals={quote.totals} locale={locale} />
+                ) : (
+                  <>
+                    {applied > 0 && view.subtotal && (
+                      <div className="flex items-baseline justify-between gap-3 text-sm text-positive">
+                        <span>{t('checkout.balanceApplied')}</span>
+                        <span className="font-semibold tabular-nums">−{formatPrice({ currency: view.subtotal.currency, amount: applied }, locale)}</span>
+                      </div>
+                    )}
+                    {view.subtotal && (
+                      <div className="flex items-baseline justify-between border-t border-border pt-3">
+                        <span className="font-display font-bold text-foreground">{t('checkout.estimatedTotal')}</span>
+                        <span className="font-display text-[1.375rem] font-bold tabular-nums text-foreground">{formatPrice(estimate(view.subtotal, applied), locale)}</span>
+                      </div>
+                    )}
+                    {quote?.status === 'loading' && <QuoteLoading />}
+                  </>
                 )}
                 <p className="text-xs leading-relaxed text-muted-foreground">{t('checkout.storePrices', { store: BRAND.store.name })}</p>
                 {customer && <SignedInNote email={customer.email} />}
@@ -431,7 +503,11 @@ export function CheckoutSheet({
                   </p>
                 )}
                 <Button fullWidth disabled={view.lines.length === 0} onClick={() => void submit()}>
-                  {view.subtotal ? t('checkout.placeOrderPrice', { price: formatPrice(estimate(view.subtotal, applied), locale) }) : t('checkout.placeOrder')}
+                  {quotedTotal
+                    ? t('checkout.placeOrderPrice', { price: quotedTotal })
+                    : view.subtotal
+                      ? t('checkout.placeOrderPrice', { price: formatPrice(estimate(view.subtotal, applied), locale) })
+                      : t('checkout.placeOrder')}
                 </Button>
                 <div className="flex flex-wrap justify-center gap-x-2">
                   <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
@@ -610,6 +686,8 @@ export function CheckoutSheet({
                   locale={locale}
                 />
               )}
+              {quote?.status === 'ready' && <TotalsList totals={quote.totals} locale={locale} />}
+              {quote?.status === 'loading' && <QuoteLoading />}
             </SheetBody>
             <Footer>
               {problem && (
@@ -628,7 +706,7 @@ export function CheckoutSheet({
                 </Button>
                 <Button fullWidth disabled={sending || view.lines.length === 0} onClick={() => void submit()}>
                   {sending && <Loader2 className="animate-spin" />}
-                  {sending ? t('checkout.placing') : t('checkout.placeOrder')}
+                  {sending ? t('checkout.placing') : quotedTotal ? t('checkout.placeOrderPrice', { price: quotedTotal }) : t('checkout.placeOrder')}
                 </Button>
               </div>
             </Footer>
@@ -835,8 +913,8 @@ export function Thumb({ product, className = 'size-12 rounded-lg' }: { product: 
 
 function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale }) {
   const { t } = useTranslation()
-  const row = (label: string, amount: number, strong = false) => (
-    <div className="flex items-baseline justify-between">
+  const row = (label: string, amount: number, strong = false, key?: string) => (
+    <div key={key} className="flex items-baseline justify-between">
       <dt className={strong ? 'font-semibold text-foreground' : 'text-muted-foreground'}>{label}</dt>
       <dd className={`tabular-nums ${strong ? 'font-display text-lg font-bold text-foreground' : 'text-foreground'}`}>
         {formatPrice({ currency: totals.currency, amount }, locale)}
@@ -846,11 +924,30 @@ function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale })
   return (
     <dl className="flex flex-col gap-1 rounded-xl bg-secondary p-3 text-sm">
       {totals.goods !== undefined && row(t('checkout.goods'), totals.goods)}
+      {totals.discounts?.map((d, i) => row(discountLabel(d, t), -d.amount, false, `discount-${i}`))}
       {totals.discount ? row(t('checkout.discount'), -totals.discount) : null}
       {totals.shipping !== undefined && row(t('checkout.shipping'), totals.shipping)}
       {row(t('checkout.total'), totals.total, true)}
       {totals.rewards && <RewardsAppliedNote applied={totals.rewards} locale={locale} />}
     </dl>
+  )
+}
+
+/** A store discount's line: the deal by its name ("Deal of the Week"), the volume discount with its percentage. */
+function discountLabel(d: OrderDiscount, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (d.kind === 'deal') return d.name ?? t('checkout.dealDiscount')
+  if (d.kind === 'volume') return d.percent ? t('checkout.volumeDiscountPercent', { percent: d.percent }) : t('checkout.volumeDiscount')
+  return t('checkout.discount')
+}
+
+/** While the store's quote is on its way. */
+function QuoteLoading() {
+  const { t } = useTranslation()
+  return (
+    <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+      <Loader2 aria-hidden className="size-3.5 animate-spin" />
+      {t('checkout.quoting', { store: BRAND.store.name })}
+    </p>
   )
 }
 

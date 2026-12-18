@@ -3361,3 +3361,15 @@ as before.
   exact "GHK-CU 100mg", was checked with the $20 off. The 409 also has `errorCode` next to the sentence in `error`.
   The app now quotes a second time with PCR's exact names whenever they differ from ours, so the order goes in with
   the deal's total on the first try; the 409 retry stays as a fallback.
+- **Peptides CR's real total, with its deal, before Place order.** The app can't price the deal itself (the deal's
+  product names don't match the list's, and the "as low as" prices don't follow the volume tiers), so it asks PCR:
+  `POST /api/orders/quote` (`netlify/functions/order-quote.ts`, 30 a minute, apart from the orders function's 5) runs
+  the same checks as an order, except the research box, and answers with PCR's `dryRun` quote as lines
+  (`pcrTotals` in `netlify/lib/pcrOrders.ts`): products (`subtotal`), the deal (`promoDiscount`, named after
+  `data.promotion.deal.name_en/es` when `dealOffer` is set), the volume discount, shipping, points and credit, total.
+  Lines that don't add up to PCR's total are left out. The checkout asks once the details are complete and again when
+  the products, payment, points and credit or address change, and shows the lines in its existing totals box above
+  Place order, whose button then carries the total; the placed order's summary shows the same lines. A quote needs a
+  real phone number (checked 17 December 2026), so it can't be shown in the cart. UPD has no quote: no change there.
+  Checked in a browser with a stand-in quote: "Products $200 · Deal of the Week −$20 · Shipping $0 · Total $180",
+  "Place order · $180", asked again when the payment changed, no order placed.

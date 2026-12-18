@@ -9,7 +9,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import netlify from '@netlify/vite-plugin'
 import { getBrand, type BrandConfig } from './src/brand/brands.ts'
 import { handleCatalogueRequest, toCatalogueBrand, type CatalogueResponse } from './netlify/lib/catalogue.ts'
-import { handleOrderRequest } from './netlify/lib/checkout.ts'
+import { handleOrderRequest, handleQuoteRequest } from './netlify/lib/checkout.ts'
 import { MOCK_CHECKOUT_ENV, mockPaymentFormHtml, mockStore } from './netlify/lib/mockStore.ts'
 import { handleStatusRequest } from './netlify/lib/payments.ts'
 import { handleRewardsRequest } from './netlify/lib/rewards.ts'
@@ -116,6 +116,12 @@ function catalogueApi(brand: BrandConfig): Plugin {
       response.headers.forEach((value, key) => res.setHeader(key, value))
       res.end(Buffer.from(await response.arrayBuffer()))
     }
+    // Before /api/orders, which would take this path too (a prefix): a quote never places an order.
+    middlewares.use('/api/orders/quote', (req, res) => {
+      void toRequest(req)
+        .then((request) => handleQuoteRequest(request, catalogueBrand, MOCK_CHECKOUT_ENV, 'development', store.fetchFn))
+        .then((response) => send(res, response))
+    })
     middlewares.use('/api/orders', (req, res) => {
       // The pretend payment form is served from this same local server.
       const env = { ...MOCK_CHECKOUT_ENV, MOCK_PAYMENT_FORM_ORIGIN: `http://${req.headers.host}` }
