@@ -18,6 +18,7 @@ import {
   paymentLinkFresh,
   paymentSentFor,
   placeOrder,
+  quoteCart,
   quoteOrder,
   readOrderResponse,
   saveCustomer,
@@ -363,5 +364,25 @@ describe('arriveByDate', () => {
   it('counts calendar days from the order date, across a month end', () => {
     expect(arriveByDate(new Date(2026, 9, 29, 18, 30), 3)).toEqual(new Date(2026, 10, 1))
     expect(arriveByDate(new Date(2026, 9, 20), 2)).toEqual(new Date(2026, 9, 22))
+  })
+})
+
+describe('quoteCart', () => {
+  it("asks for the cart's total with only the items and the language, signed in", async () => {
+    let call: { body: Record<string, unknown>; headers: Record<string, string> } | undefined
+    const fetchFn = (async (_url: string, init?: RequestInit) => {
+      call = { body: JSON.parse(String(init?.body)), headers: init?.headers as Record<string, string> }
+      return Response.json({ ok: true, totals: { currency: 'USD', total: 310, shipping: 0 } })
+    }) as unknown as typeof fetch
+    expect(await quoteCart([{ ref: 'glptz-10-mg', qty: 2 }], 'es-CR', fetchFn, 'aaa.bbb.ccc')).toEqual({ currency: 'USD', total: 310, shipping: 0 })
+    expect(call?.body).toEqual({ cart: true, items: [{ ref: 'glptz-10-mg', qty: 2 }], language: 'es' })
+    expect(call?.headers.Authorization).toBe('Bearer aaa.bbb.ccc')
+  })
+
+  it('gives nothing without a sign-in', async () => {
+    const never = (async () => {
+      throw new Error('should not be asked')
+    }) as unknown as typeof fetch
+    expect(await quoteCart([{ ref: 'a', qty: 1 }], 'en', never, null)).toBeNull()
   })
 })

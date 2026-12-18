@@ -8,6 +8,7 @@ import {
   handleOrderRequest,
   handleQuoteRequest,
   isAllowedPaymentUrl,
+  parseCartQuote,
   parseCheckoutRequest,
   readStoreAnswer,
   readUpdQuote,
@@ -441,10 +442,11 @@ describe('buildStoreRequest (UPD)', () => {
     expect(req.headers.Authorization).toBe('Bearer aaa.bbb.ccc')
   })
 
-  it("refuses a promo code that isn't one, and any promo code for PCR", () => {
+  it("refuses a promo code that isn't one, and takes one for both stores", () => {
     expect(parseCheckoutRequest(updInput({ promoCode: 'two words' }), 'upd')).toEqual({ ok: false, field: 'promoCode' })
     expect(parseCheckoutRequest(updInput({ promoCode: 42 }), 'upd')).toEqual({ ok: false, field: 'promoCode' })
-    expect(parseCheckoutRequest(pcrInput({ promoCode: 'SAVE10' }), 'pcr')).toEqual({ ok: false, field: 'promoCode' })
+    const pcrPromo = parseCheckoutRequest(pcrInput({ promoCode: 'SAVE10' }), 'pcr')
+    expect(pcrPromo.ok && pcrPromo.request.promoCode).toBe('SAVE10')
     const empty = parseCheckoutRequest(updInput({ promoCode: '' }), 'upd')
     expect(empty.ok && empty.request.promoCode).toBeUndefined()
   })
@@ -640,5 +642,20 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
     if (!parsed.ok) throw new Error('bad input')
     expect(JSON.parse(buildStoreRequest(parsed.request, 'aaa.bbb.ccc').body)).not.toHaveProperty('dryRun')
     expect(JSON.parse(buildStoreRequest(parsed.request, 'aaa.bbb.ccc', new Date(), { dryRun: true }).body)).toMatchObject({ dryRun: true })
+  })
+})
+
+describe('parseCartQuote (the cart alone, PCR)', () => {
+  it('takes the items with the language, and the payment method, promo code and redeem when chosen', () => {
+    expect(parseCartQuote({ cart: true, items: [{ ref: PCR_ID, qty: 2 }], language: 'es' })).toEqual({ ok: true, request: { cart: true, items: [{ ref: PCR_ID, qty: 2 }], language: 'es' } })
+    const full = parseCartQuote({ cart: true, items: [{ ref: PCR_ID, qty: 1 }], paymentMethod: 'sinpe', promoCode: 'SAVE10', redeem: { creditUsd: 5 } })
+    expect(full.ok && full.request).toMatchObject({ language: 'en', paymentMethod: 'sinpe', promoCode: 'SAVE10', redeem: { creditUsd: 5 } })
+  })
+
+  it('refuses an empty cart, an unknown payment method and a promo code that is not one', () => {
+    expect(parseCartQuote({ cart: true, items: [] })).toEqual({ ok: false, field: 'items' })
+    expect(parseCartQuote({ cart: true, items: [{ ref: PCR_ID, qty: 1 }], paymentMethod: 'cash' })).toEqual({ ok: false, field: 'paymentMethod' })
+    expect(parseCartQuote({ cart: true, items: [{ ref: PCR_ID, qty: 1 }], promoCode: 'two words' })).toEqual({ ok: false, field: 'promoCode' })
+    expect(parseCartQuote('nope')).toEqual({ ok: false, field: 'body' })
   })
 })

@@ -3433,3 +3433,21 @@ total. Errors as an order's (400 with field messages, 401).
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
 browser. **First staging check:** UPD has no sandbox, so after reaching checkout's last step once, confirm in UPD's
 admin that no order was created.
+
+## Peptides CR: the real total in the cart, and the promo code (18 December 2026, on `staging`)
+
+PCR's developer: "PCR price check now works with just the cart. Send channel: "app", dryRun: true and only order.items
+with the Bearer token, no name/phone/order number needed. Add payment_method, promo_code or redeem if the customer
+picked them. Card fee (10% now) isn't in totalUsd, it's added on the card page."
+- **The cart** (PCR only, approved by the user): signed in, the cart step asks `/api/orders/quote` with
+  `{ cart: true, items, language }` and shows PCR's own totals (deal, volume discount, total) where "Estimated
+  subtotal" was; the estimate stays while it loads or if PCR gives no total. Server: `parseCartQuote` in
+  `netlify/lib/checkout.ts`; `buildPcrOrderBody` sends exactly `{ channel: 'app', dryRun: true, order: { items } }`,
+  plus `payment_method`, `promo_code` and `redeem` when given. UPD refuses a cart quote (400). Client: `quoteCart`.
+- **The promo code box on PCR too** (approved by the user): sent with the quote and the order as `order.promo_code`.
+  The quote names it ("Promo code SAVE10") when PCR answers `promoApplied: true` and there's no deal; with both, one
+  "Discount" line. **Inferences, to confirm with PCR:** that `promo_code` sits inside `order` (like `payment_method`),
+  and that `promoDiscount`/`promoApplied` carry the code's saving.
+- **The card fee** is not shown: the user chose to ask PCR to send it in the quote rather than hard-code 10%.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser.

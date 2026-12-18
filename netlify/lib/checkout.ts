@@ -103,7 +103,7 @@ export interface CheckoutRequest {
   idNumber?: string
   paymentMethod: PaymentMethod
   language: 'en' | 'es'
-  /** A promo code the customer typed (UPD only; the store checks it). */
+  /** A promo code the customer typed; the store checks it (UPD, and Peptides CR since 18 December 2026). */
   promoCode?: string
   /**
    * What the signed-in UPD customer chose to spend (UPD's `redeem`): points, credit and fixed rewards. UPD checks
@@ -200,20 +200,72 @@ export type ParseResult = { ok: true; request: CheckoutRequest } | { ok: false; 
  * one is refused here rather than half-sent. `field` names what was wrong, for
  * the app to point at; it never echoes the value.
  */
+/** The cart's lines, merged by product; null when they aren't valid. */
+function parseItems(value: unknown): { ref: string; qty: number }[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LINES) return null
+  const quantities = new Map<string, number>()
+  for (const raw of value) {
+    if (!isRecord(raw)) return null
+    const { ref, qty } = raw
+    if (typeof ref !== 'string' || !PRODUCT_REF.test(ref)) return null
+    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return null
+    quantities.set(ref, (quantities.get(ref) ?? 0) + qty)
+  }
+  if ([...quantities.values()].some((qty) => qty > MAX_QTY)) return null
+  return [...quantities].map(([ref, qty]) => ({ ref, qty }))
+}
+
+/** What the customer chose besides the products: a promo code, what to spend from their rewards, the referral. */
+function parseExtras(input: Record<string, unknown>): { ok: true; extras: Pick<CheckoutRequest, 'promoCode' | 'redeem' | 'ref'> } | { ok: false; field: string } {
+  const extras: Pick<CheckoutRequest, 'promoCode' | 'redeem' | 'ref'> = {}
+  if (input.promoCode !== undefined && input.promoCode !== '') {
+    if (typeof input.promoCode !== 'string' || !PROMO_CODE.test(input.promoCode)) return { ok: false, field: 'promoCode' }
+    extras.promoCode = input.promoCode
+  }
+  const redeem = parseRedeem(input.redeem)
+  if (redeem === null) return { ok: false, field: 'redeem' }
+  if (redeem) extras.redeem = redeem
+  if (input.ref !== undefined && input.ref !== '') {
+    if (typeof input.ref !== 'string' || !REF_CODE.test(input.ref)) return { ok: false, field: 'ref' }
+    extras.ref = input.ref
+  }
+  return { ok: true, extras }
+}
+
+/**
+ * A quote for the cart alone, before the customer's details (Peptides CR's developer, 18 December 2026: `channel:
+ * "app"`, `dryRun: true` and only `order.items`, with the Bearer token; the payment method, promo code and redeem
+ * when chosen). Never placed.
+ */
+export interface CartQuoteRequest {
+  cart: true
+  items: { ref: string; qty: number }[]
+  language: 'en' | 'es'
+  paymentMethod?: PaymentMethod
+  promoCode?: string
+  redeem?: Redeem
+  ref?: string
+}
+
+export function parseCartQuote(input: unknown): { ok: true; request: CartQuoteRequest } | { ok: false; field: string } {
+  if (!isRecord(input)) return { ok: false, field: 'body' }
+  const items = parseItems(input.items)
+  if (!items) return { ok: false, field: 'items' }
+  const parsed = parseExtras(input)
+  if (!parsed.ok) return parsed
+  const request: CartQuoteRequest = { cart: true, items, language: input.language === 'es' ? 'es' : 'en', ...parsed.extras }
+  if (input.paymentMethod !== undefined) {
+    if (typeof input.paymentMethod !== 'string' || !PCR_METHODS.includes(input.paymentMethod)) return { ok: false, field: 'paymentMethod' }
+    request.paymentMethod = input.paymentMethod as PaymentMethod
+  }
+  return { ok: true, request }
+}
+
 export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): ParseResult {
   if (!isRecord(input)) return { ok: false, field: 'body' }
 
-  if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > MAX_LINES) return { ok: false, field: 'items' }
-  const quantities = new Map<string, number>()
-  for (const raw of input.items) {
-    if (!isRecord(raw)) return { ok: false, field: 'items' }
-    const { ref, qty } = raw
-    if (typeof ref !== 'string' || !PRODUCT_REF.test(ref)) return { ok: false, field: 'items' }
-    if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return { ok: false, field: 'items' }
-    quantities.set(ref, (quantities.get(ref) ?? 0) + qty)
-  }
-  if ([...quantities.values()].some((qty) => qty > MAX_QTY)) return { ok: false, field: 'items' }
-  const items = [...quantities].map(([ref, qty]) => ({ ref, qty }))
+  const items = parseItems(input.items)
+  if (!items) return { ok: false, field: 'items' }
 
   const customer = isRecord(input.customer) ? input.customer : {}
   const name = field(customer.name, 100)
@@ -266,26 +318,12 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
   const rawConsent = isRecord(input.consent) ? input.consent : {}
   const consent = { marketing: rawConsent.marketing === true, sms: rawConsent.sms === true, call: rawConsent.call === true }
 
-  // Only UPD's order takes a promo code; PCR's documents none, so one sent for PCR is refused rather than dropped.
-  let promoCode: string | undefined
-  if (input.promoCode !== undefined && input.promoCode !== '') {
-    if (brand !== 'upd' || typeof input.promoCode !== 'string' || !PROMO_CODE.test(input.promoCode)) return { ok: false, field: 'promoCode' }
-    promoCode = input.promoCode
-  }
+  // Both stores take a promo code (UPD's `promoCode`; PCR's `promo_code` since 18 December 2026).
+  const parsed = parseExtras(input)
+  if (!parsed.ok) return parsed
 
-  const redeem = parseRedeem(input.redeem)
-  if (redeem === null) return { ok: false, field: 'redeem' }
-  let ref: string | undefined
-  if (input.ref !== undefined && input.ref !== '') {
-    if (typeof input.ref !== 'string' || !REF_CODE.test(input.ref)) return { ok: false, field: 'ref' }
-    ref = input.ref
-  }
-
-  const request: CheckoutRequest = { items, customer: { name, phone, email, address }, paymentMethod: paymentMethod as PaymentMethod, language, consent }
+  const request: CheckoutRequest = { items, customer: { name, phone, email, address }, paymentMethod: paymentMethod as PaymentMethod, language, consent, ...parsed.extras }
   if (idNumber) request.idNumber = idNumber
-  if (promoCode !== undefined) request.promoCode = promoCode
-  if (redeem) request.redeem = redeem
-  if (ref !== undefined) request.ref = ref
   return { ok: true, request }
 }
 
@@ -803,13 +841,13 @@ function isSameOrigin(req: Request): boolean {
  * site that takes orders, a valid order, and the customer's sign-in. A quote doesn't need the research-use box ticked
  * yet: it's asked for to show the total before the customer places the order, and nothing is saved.
  */
-async function readOrderRequest(
+async function readOrderRequest<T = CheckoutRequest>(
   req: Request,
   brand: CatalogueBrand,
   env: Record<string, string | undefined>,
   environment: AppEnvironment,
-  options: { quote?: boolean } = {},
-): Promise<Response | { settings: CheckoutSettings & { ok: true }; parsed: { ok: true; request: CheckoutRequest }; token: string }> {
+  options: { quote?: boolean; parse?: (input: unknown) => { ok: true; request: T } | { ok: false; field: string } } = {},
+): Promise<Response | { settings: CheckoutSettings & { ok: true }; parsed: { ok: true; request: T }; token: string }> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
   if (!isSameOrigin(req)) return new Response('Forbidden', { status: 403 })
   if (!(req.headers.get('content-type') ?? '').startsWith('application/json')) return reply({ ok: false, error: 'invalid', field: 'body' }, 415)
@@ -829,7 +867,7 @@ async function readOrderRequest(
     return reply({ ok: false, error: 'invalid', field: 'body' }, 400)
   }
   if (options.quote && isRecord(input)) input = { ...input, researchUseAck: true }
-  const parsed = parseCheckoutRequest(input, brand)
+  const parsed = options.parse ? options.parse(input) : (parseCheckoutRequest(input, brand) as { ok: true; request: T } | { ok: false; field: string })
   if (!parsed.ok) return reply({ ok: false, error: 'invalid', field: parsed.field }, 400)
 
   // Both stores take app orders from signed-in customers only (UPD's developer, 20 November 2026; PCR's, 27
@@ -857,10 +895,19 @@ export async function handleQuoteRequest(
   fetchFn: FetchLike,
 ): Promise<Response> {
   const send = (body: QuoteResponseBody, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
-  const read = await readOrderRequest(req, brand, env, environment, { quote: true })
+  // `cart: true`: the cart alone, before the customer's details (Peptides CR only).
+  const parse = (input: unknown): { ok: true; request: CheckoutRequest | CartQuoteRequest } | { ok: false; field: string } =>
+    isRecord(input) && input.cart === true ? (brand === 'pcr' ? parseCartQuote(input) : { ok: false, field: 'cart' }) : parseCheckoutRequest(input, brand)
+  const read = await readOrderRequest(req, brand, env, environment, { quote: true, parse })
   if (read instanceof Response) return read
-  const { parsed, token } = read
-  const result = brand === 'pcr' ? await quotePcrOrder(fetchFn, parsed.request, token) : await quoteUpdOrder(fetchFn, parsed.request, token)
+  const { request } = read.parsed
+  const { token } = read
+  const result =
+    brand === 'pcr'
+      ? await quotePcrOrder(fetchFn, request, token)
+      : 'cart' in request
+        ? ({ kind: 'refused', field: 'cart' } as UpdQuote)
+        : await quoteUpdOrder(fetchFn, request, token)
   if (result.kind === 'quoted') return send({ ok: true, totals: result.totals }, 200)
   if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
   if (result.kind === 'refused') {

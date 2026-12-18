@@ -380,3 +380,43 @@ describe('quoting a PCR order before it is placed', () => {
     expect(result.kind === 'placed' && result.totals).toEqual({ currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20 }] })
   })
 })
+
+describe('the cart quote and the promo code (18 December 2026)', () => {
+  const SITE = 'https://app.example.com'
+  const post = (body: unknown) =>
+    new Request(`${SITE}/api/orders/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: SITE, Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(body),
+    })
+  const cart = { cart: true, items: [{ ref: 'glptz-10-mg', qty: 2 }], language: 'es' }
+
+  it("quotes the cart alone with only what PCR's developer listed: channel, dryRun and the items", async () => {
+    const net = pcr(() => Response.json({ ...QUOTE, totalUsd: 310 }))
+    const res = await handleQuoteRequest(post(cart), 'pcr', {}, 'production', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, totals: { total: 310 } })
+    expect(net.orders()).toHaveLength(1)
+    expect(net.orders()[0]!.body).toEqual({ channel: 'app', dryRun: true, order: { items: [{ product: 'GLPTZ 10 mg', qty: 2, price: 155 }] } })
+  })
+
+  it('adds the payment method, promo code and redeem to a cart quote when chosen, and refuses a cart quote on UPD', async () => {
+    const net = pcr(() => Response.json(QUOTE))
+    await handleQuoteRequest(post({ ...cart, paymentMethod: 'sinpe', promoCode: 'SAVE10', redeem: { creditUsd: 10 } }), 'pcr', {}, 'production', net.fetchFn)
+    expect(net.orders()[0]!.body).toMatchObject({ redeem: { points: 0, creditUsd: 10, rewards: [] }, order: { payment_method: 'sinpe', promo_code: 'SAVE10' } })
+    const upd = await handleQuoteRequest(post(cart), 'upd', {}, 'staging', pcr().fetchFn)
+    expect(upd.status).toBe(400)
+  })
+
+  it('sends the promo code with the order as promo_code, and names it when PCR applied it', () => {
+    const body = buildPcrOrderBody(request({ promoCode: 'SAVE10' }), [{ product: 'GLPTZ 10 mg', qty: 2, price: 155 }], 'APP-TEST123', null)
+    expect((body.order as Record<string, unknown>).promo_code).toBe('SAVE10')
+    const promoQuote = { ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, dealOffer: null, promoApplied: true } }
+    expect(pcrTotals(promoQuote, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'promo', amount: 20, name: 'SAVE10' }])
+    // The deal and a code together come as one amount: a plain discount.
+    const both = { ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, promoApplied: true } }
+    expect(pcrTotals(both, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'other', amount: 20 }])
+    // Without a code, the deal is the deal.
+    expect(pcrTotals(DEAL_QUOTE, DEAL, 'en')?.discounts).toEqual([{ kind: 'deal', amount: 20, name: 'Deal of the Week' }])
+  })
+})

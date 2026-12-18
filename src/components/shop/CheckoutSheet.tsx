@@ -25,6 +25,7 @@ import {
   paidOnStorePage,
   paymentMethodsFor,
   placeOrder,
+  quoteCart,
   quoteOrder,
   saveCustomer,
   savePlacedOrder,
@@ -54,6 +55,11 @@ type Step = 'cart' | 'confirm' | 'details' | 'result'
  * the checkout shows the real total, with the deal, volume discount, promo code and rewards, above Place order.
  */
 const QUOTES = true
+/**
+ * Peptides CR's quote also takes the cart alone (its developer, 18 December 2026), so the cart shows its real total,
+ * with the deal, where the estimated subtotal was.
+ */
+const CART_QUOTES = BRAND.id === 'pcr'
 /** How long the details must rest before the quote is asked for (typing an address doesn't ask at every key). */
 const QUOTE_WAIT_MS = 700
 
@@ -173,7 +179,7 @@ export function CheckoutSheet({
   // The store's own total, asked for once the details are complete (the research box aside) and again when anything
   // that could change the price does: the products, payment, points and credit, or the address.
   const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
-  // UPD's promo code, once it's a well-formed code (UPD checks it; one it refuses leaves the estimate showing).
+  // The promo code, once it's a well-formed code (the store checks it; one it refuses leaves the estimate showing).
   const quotePromo = PROMO_ENABLED ? (cleanPromoCode(promo) ?? '') : ''
   const quoteKey =
     QUOTES && (step === 'details' || step === 'confirm') && !(SIGN_IN_TO_ORDER && !customer) && view.lines.length > 0 && !firstInvalidField({ ...effective, researchUseAck: true }, BRAND.id)
@@ -186,16 +192,22 @@ export function CheckoutSheet({
           locale,
         ])
       : null
-  const quote = useOrderQuote(quoteKey, async (signal) =>
-    quoteOrder(
-      view.lines.map(({ line }) => line),
+  // On the cart (Peptides CR): the products alone.
+  const cartQuoteKey =
+    CART_QUOTES && step === 'cart' && customer && view.lines.length > 0 ? JSON.stringify(['cart', view.lines.map(({ line }) => [line.ref, line.qty]), locale]) : null
+  const quote = useOrderQuote(quoteKey ?? cartQuoteKey, async (signal) => {
+    const lines = view.lines.map(({ line }) => line)
+    const accessToken = await storeAccessToken()
+    if (!quoteKey) return quoteCart(lines, locale, fetch, accessToken, signal)
+    return quoteOrder(
+      lines,
       effective,
       locale,
       fetch,
-      { ref: currentReferral(), accessToken: await storeAccessToken(), ...(quoteRedeem ? { redeem: quoteRedeem } : {}), ...(quotePromo ? { promoCode: quotePromo } : {}) },
+      { ref: currentReferral(), accessToken, ...(quoteRedeem ? { redeem: quoteRedeem } : {}), ...(quotePromo ? { promoCode: quotePromo } : {}) },
       signal,
-    ),
-  )
+    )
+  })
   const quotedTotal = quote?.status === 'ready' ? formatPrice({ currency: quote.totals.currency, amount: quote.totals.total }, locale) : null
   const update = <K extends keyof CheckoutForm>(key: K, value: CheckoutForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
@@ -368,12 +380,17 @@ export function CheckoutSheet({
                   </li>
                 ))}
               </ul>
-              {view.subtotal && (
-                <div className="flex items-baseline justify-between border-t border-border pt-3">
-                  <span className="text-sm text-muted-foreground">{t('checkout.estimatedSubtotal')}</span>
-                  <span className="font-display text-lg font-bold tabular-nums text-foreground">{formatPrice(view.subtotal, locale)}</span>
-                </div>
+              {quote?.status === 'ready' ? (
+                <TotalsList totals={quote.totals} locale={locale} />
+              ) : (
+                view.subtotal && (
+                  <div className="flex items-baseline justify-between border-t border-border pt-3">
+                    <span className="text-sm text-muted-foreground">{t('checkout.estimatedSubtotal')}</span>
+                    <span className="font-display text-lg font-bold tabular-nums text-foreground">{formatPrice(view.subtotal, locale)}</span>
+                  </div>
+                )
               )}
+              {quote?.status === 'loading' && <QuoteLoading />}
               {view.lines.length > 0 && <p className="text-xs leading-relaxed text-muted-foreground">{t('checkout.storePrices', { store: BRAND.store.name })}</p>}
             </SheetBody>
             <Footer>
@@ -802,8 +819,8 @@ function SpendRows({
   )
 }
 
-/** The promo code box: only UPD's order takes one (its website has the same box). */
-const PROMO_ENABLED = BRAND.id === 'upd'
+/** The promo code box: both stores take one (UPD's `promoCode`; Peptides CR's `promo_code` since 18 December 2026). */
+const PROMO_ENABLED = true
 
 function PromoField({ value, error, onChange }: { value: string; error: boolean; onChange: (value: string) => void }) {
   const { t } = useTranslation()

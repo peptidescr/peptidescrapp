@@ -336,12 +336,31 @@ export async function quoteOrder(
   extras: OrderExtras = {},
   signal?: AbortSignal,
 ): Promise<OrderTotals | null> {
-  if (!extras.accessToken) return null
+  return askQuote(orderBody(cart, form, locale, extras), extras.accessToken, fetchFn, signal)
+}
+
+/**
+ * The store's total for the cart alone, before any details (Peptides CR's quote takes only the items since 18
+ * December 2026): what the cart shows. Null as for quoteOrder.
+ */
+export async function quoteCart(
+  cart: readonly CartLine[],
+  locale: Locale,
+  fetchFn: typeof fetch = fetch,
+  accessToken?: string | null,
+  signal?: AbortSignal,
+): Promise<OrderTotals | null> {
+  const body = { cart: true, items: cart.map(({ ref, qty }) => ({ ref, qty })), language: locale === 'es-CR' ? 'es' : 'en' }
+  return askQuote(body, accessToken, fetchFn, signal)
+}
+
+async function askQuote(body: unknown, accessToken: string | null | undefined, fetchFn: typeof fetch, signal?: AbortSignal): Promise<OrderTotals | null> {
+  if (!accessToken) return null
   try {
     const response = await fetchFn('/api/orders/quote', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${extras.accessToken}` },
-      body: JSON.stringify(orderBody(cart, form, locale, extras)),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     })
     if (!response.ok) return null

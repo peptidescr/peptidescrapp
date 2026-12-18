@@ -28,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { fetchPcrList, type DealName, type FetchLike, type StoreProduct } from './catalogue.ts'
-import type { CheckoutRequest, OrderDiscount, OrderTotals, Redeem } from './checkout.ts'
+import type { CartQuoteRequest, CheckoutRequest, OrderDiscount, OrderTotals, Redeem } from './checkout.ts'
 import { readRewardsApplied } from './checkout.ts'
 
 export const PCR_API = 'https://catalog.peptidescostarica.net'
@@ -133,21 +133,36 @@ export function payBankUrl(token: string, lang: 'es' | 'en'): string {
   return `${PCR_API}/pay-bank?lang=${lang}#${encodeURIComponent(token)}`
 }
 
-/** The order body PCR documents, with `dryRun` for a quote and the quote's pricing for the real thing. */
+/**
+ * The order body PCR documents, with `dryRun` for a quote and the quote's pricing for the real thing. A cart quote
+ * (no details yet) sends only what PCR's developer listed (18 December 2026): `channel`, `dryRun`, the items, and the
+ * payment method, promo code and redeem when chosen. The promo code goes in `order` as `promo_code`, next to
+ * `payment_method` (where PCR wants it isn't confirmed; the quote shows whether it applied).
+ */
 export function buildPcrOrderBody(
-  request: CheckoutRequest,
+  request: CheckoutRequest | CartQuoteRequest,
   items: { product: string; qty: number; price: number }[],
   orderNumber: string,
   pricing: Pricing | null,
 ): Record<string, unknown> {
+  const redeem: Redeem | undefined = request.redeem
+  const redeemBody = redeem ? { redeem: { points: redeem.points ?? 0, creditUsd: redeem.creditUsd ?? 0, rewards: redeem.rewards ?? [] } } : {}
+  const promo = request.promoCode ? { promo_code: request.promoCode } : {}
+  if ('cart' in request) {
+    return {
+      channel: 'app',
+      dryRun: true,
+      ...redeemBody,
+      order: { items, ...(request.paymentMethod ? { payment_method: request.paymentMethod } : {}), ...promo },
+    }
+  }
   const { customer } = request
   const { line1, line2, city, region, postalCode } = customer.address
-  const redeem: Redeem | undefined = request.redeem
   return {
     channel: 'app',
     ...(pricing ? {} : { dryRun: true }),
     ...(request.ref ? { referralCode: request.ref } : {}),
-    ...(redeem ? { redeem: { points: redeem.points ?? 0, creditUsd: redeem.creditUsd ?? 0, rewards: redeem.rewards ?? [] } } : {}),
+    ...redeemBody,
     order: {
       order_number: orderNumber,
       customer_name: customer.name,
@@ -162,6 +177,7 @@ export function buildPcrOrderBody(
       total_crc: pricing?.totalCrc ?? 0,
       research_ack: { accepted: true, version: RESEARCH_ACK_VERSION },
       lang: request.language,
+      ...promo,
     },
   }
 }
@@ -267,7 +283,7 @@ function readFailure(status: number, json: unknown, step: 'quote' | 'order', ite
 /** A `dryRun` quote: PCR's answer and its pricing totals, or why there is none (nothing is saved either way). */
 async function getQuote(
   fetchFn: FetchLike,
-  request: CheckoutRequest,
+  request: CheckoutRequest | CartQuoteRequest,
   items: { product: string; qty: number; price: number }[],
   orderNumber: string,
   token: string,
@@ -311,7 +327,7 @@ interface Quoted {
  * The quote an order is placed with: names and prices from PCR's own list (never from the app), then a `dryRun`.
  * Nothing is saved.
  */
-async function quoteForOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<Quoted | PcrOrderResult> {
+async function quoteForOrder(fetchFn: FetchLike, request: CheckoutRequest | CartQuoteRequest, token: string): Promise<Quoted | PcrOrderResult> {
   let list: { products: StoreProduct[]; deal?: DealName }
   try {
     list = await fetchPcrList(fetchFn)
@@ -352,8 +368,12 @@ const cents = (n: number) => Math.round(n * 100) / 100
  * deal when `dealOffer` says one applied: "spend" on 17 December 2026), other savings (`businessSavings`), shipping,
  * then points and credit (`pricing.totalUsd` less `totalUsd`) and the total. `total` replaces the quote's when the
  * order's own reply gives one. Lines that don't add up to the total are left out rather than shown wrong.
+ *
+ * A promo code (`promoCode`, sent since 18 December 2026): read as `promoDiscount` with `promoApplied: true` (an
+ * inference from the field names; PCR hasn't said). With the deal as well, the one amount can't be split, so it's
+ * shown as a plain discount.
  */
-export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undefined, lang: 'es' | 'en', total?: number): OrderTotals | undefined {
+export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undefined, lang: 'es' | 'en', total?: number, promoCode?: string): OrderTotals | undefined {
   const charged = total ?? money(quote.totalUsd)
   if (charged === undefined) return undefined
   const p = isRecord(quote.pricing) ? quote.pricing : {}
@@ -376,8 +396,15 @@ export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undef
   const promo = money(p.promoDiscount)
   if (promo) {
     const isDeal = typeof p.dealOffer === 'string' && p.dealOffer.trim() !== ''
-    const name = isDeal ? (lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)) : undefined
-    discounts.push({ kind: isDeal ? 'deal' : 'other', amount: cents(promo), ...(name ? { name } : {}) })
+    const isPromo = promoCode !== undefined && p.promoApplied === true
+    if (isDeal && !isPromo) {
+      const name = lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)
+      discounts.push({ kind: 'deal', amount: cents(promo), ...(name ? { name } : {}) })
+    } else if (isPromo && !isDeal) {
+      discounts.push({ kind: 'promo', amount: cents(promo), name: promoCode })
+    } else {
+      discounts.push({ kind: 'other', amount: cents(promo) })
+    }
   }
   const other = money(p.businessSavings)
   if (other) discounts.push({ kind: 'other', amount: cents(other) })
@@ -390,10 +417,10 @@ export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undef
 }
 
 /** The totals PCR would charge for this order, from a quote (nothing is saved), for the app to show before placing it. */
-export async function quotePcrOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<{ kind: 'quoted'; totals: OrderTotals } | PcrOrderResult> {
+export async function quotePcrOrder(fetchFn: FetchLike, request: CheckoutRequest | CartQuoteRequest, token: string): Promise<{ kind: 'quoted'; totals: OrderTotals } | PcrOrderResult> {
   const quoted = await quoteForOrder(fetchFn, request, token)
   if ('kind' in quoted) return quoted
-  const totals = pcrTotals(quoted.quote, quoted.deal, request.language)
+  const totals = pcrTotals(quoted.quote, quoted.deal, request.language, undefined, request.promoCode)
   return totals ? { kind: 'quoted', totals } : { kind: 'refused', reason: 'pcr-quote-no-total' }
 }
 
@@ -454,7 +481,7 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   const result: PcrOrderResult & { kind: 'placed' } = { kind: 'placed', orderNumber: confirmed }
   const lang = request.language
   // The quote's lines (the deal by name), with the order's own total and rewards.
-  const totals = pcrTotals({ ...quote, rewards: placed.rewards ?? quote.rewards }, deal, lang, total)
+  const totals = pcrTotals({ ...quote, rewards: placed.rewards ?? quote.rewards }, deal, lang, total, request.promoCode)
   if (totals) result.totals = totals
   if (request.paymentMethod === 'card' && typeof placed.paymentToken === 'string' && PAY_TOKEN.test(placed.paymentToken)) {
     result.paymentUrl = payCardUrl(confirmed, placed.paymentToken, lang)
