@@ -1,5 +1,27 @@
-import { describe, expect, it } from 'vitest'
-import { readOrderRow } from './storeOrders'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { BRAND } from '@/brand'
+import { fetchStoreOrders, readOrderRow } from './storeOrders'
+
+// A stand-in for the store's Supabase client: records the query and answers with `rows`.
+const store = vi.hoisted(() => ({
+  userId: 'user-1' as string | null,
+  rows: [] as unknown[],
+  calls: [] as string[],
+}))
+
+vi.mock('../store/session', () => {
+  const query = {
+    select: (columns: string) => (store.calls.push(`select ${columns}`), query),
+    eq: (column: string, value: string) => (store.calls.push(`eq ${column}=${value}`), query),
+    order: () => query,
+    limit: () => Promise.resolve({ data: store.rows, error: null }),
+  }
+  const client = {
+    auth: { getSession: () => Promise.resolve({ data: { session: store.userId ? { user: { id: store.userId } } : null } }) },
+    from: (table: string) => (store.calls.push(`from ${table}`), query),
+  }
+  return { STORE_SIGN_IN: true, storeClient: () => Promise.resolve(client), useStoreCustomer: () => null }
+})
 
 // The columns PCR's developer named (27 November 2026; UPD's are the same); the values are made up.
 const row = {
@@ -61,5 +83,30 @@ describe("readOrderRow (the store's orders table)", () => {
     expect(readOrderRow(null)).toBeNull()
     const bare = readOrderRow({ order_number: 'W-1001', created_at: '2026-11-01T00:00:00Z' })
     expect(bare).toEqual({ orderNumber: 'W-1001', date: '2026-11-01T00:00:00Z', currency: 'USD', items: [] })
+  })
+})
+
+describe('fetchStoreOrders (only the signed-in account’s orders)', () => {
+  beforeEach(() => {
+    store.userId = 'user-1'
+    store.rows = [row]
+    store.calls = []
+  })
+
+  it.runIf(BRAND.id === 'pcr')('on Peptides CR asks only for the orders of the signed-in user id, even for an admin', async () => {
+    const orders = await fetchStoreOrders()
+    expect(store.calls).toContain('eq customer_user_id=user-1')
+    expect(orders?.map((o) => o.orderNumber)).toEqual(['APP-0123456789ABCDEF'])
+  })
+
+  it.runIf(BRAND.id === 'pcr')('on Peptides CR reads nothing without a user id (the phone’s own orders show instead)', async () => {
+    store.userId = null
+    expect(await fetchStoreOrders()).toBeNull()
+    expect(store.calls).toEqual([])
+  })
+
+  it.runIf(BRAND.id === 'upd')('on UPD still relies on row-level security (its owner column isn’t known yet)', async () => {
+    await fetchStoreOrders()
+    expect(store.calls.some((c) => c.startsWith('eq '))).toBe(false)
   })
 })

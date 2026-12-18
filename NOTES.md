@@ -3373,3 +3373,15 @@ as before.
   real phone number (checked 17 December 2026), so it can't be shown in the cart. UPD has no quote: no change there.
   Checked in a browser with a stand-in quote: "Products $200 · Deal of the Week −$20 · Shipping $0 · Total $180",
   "Place order · $180", asked again when the payment changed, no order placed.
+
+## Orders tab shows only the signed-in account's orders (18 December 2026, on `staging`)
+
+A Peptides CR Supabase admin signed in to the app and saw other customers' orders in Shop → Orders. The app read
+`orders` with no filter and relied on row-level security, which lets an admin read every row. Now, on Peptides CR,
+`fetchStoreOrders` (`src/lib/shop/storeOrders.ts`) adds `.eq('customer_user_id', <session user id>)`; with no user id
+it reads nothing and the phone's own orders show instead. The column was found by name with the public key (PCR's
+`orders` has `customer_user_id` and `customer_email`, and no `user_id`); that it holds the Supabase user id is
+inferred from its name, to be confirmed on staging (the account's own orders still show). Orders placed before the
+account existed (guest orders under the same email) won't show if their `customer_user_id` is empty. UPD is
+unchanged (row-level security only) until its column is known. Account sync already filtered on `user_id`.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only).

@@ -18,12 +18,19 @@
  * Row-level security returns only that customer's orders. App orders sent with the Bearer token are linked to the
  * account automatically, so this list includes them, and website orders too.
  *
+ * But row-level security lets a store admin's account read every order: on 18 December 2026 a PCR admin signed in
+ * to the app saw other customers' orders. So on PCR the app also asks only for the rows whose `customer_user_id`
+ * is the signed-in account's user id (the column exists on PCR's table, checked by name with the public key that
+ * day; that it holds the Supabase user id is read from its name). UPD's column isn't known yet, so UPD still
+ * relies on row-level security alone.
+ *
  * When the list can't be read (signed out, or the store refuses the query), the Orders view shows the orders placed
  * in the app on this phone instead (checkout.ts, loadOrderHistory).
  *
  * The shape of `items` wasn't given; it's read as a list of `{ product | name, qty | quantity, price }`, the way
  * PCR's order API takes items. An item that can't be read is left out, never guessed.
  */
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
@@ -135,13 +142,31 @@ export function readOrderRow(row: unknown): StoreOrder | null {
   }
 }
 
+/** PCR's column holding the user id of the account an order belongs to. */
+const PCR_OWNER_COLUMN = 'customer_user_id'
+
+/** The signed-in account's Supabase user id; null when it can't be had. */
+async function signedInUserId(client: SupabaseClient): Promise<string | null> {
+  try {
+    const { data } = await client.auth.getSession()
+    return data.session?.user.id ?? null
+  } catch {
+    return null
+  }
+}
+
 /** The customer's orders from the store, newest first; null when there's no list to show. */
 export async function fetchStoreOrders(): Promise<StoreOrder[] | null> {
   const client = await storeClient()
   if (!client) return null
+  // Only the signed-in account's own orders, even for an admin whose row-level security shows every order.
+  const userId = BRAND.id === 'pcr' ? await signedInUserId(client) : null
+  if (BRAND.id === 'pcr' && !userId) return null
   for (const columns of BRAND.id === 'pcr' ? [PCR_COLUMNS] : UPD_QUERIES) {
     try {
-      const { data, error } = await client.from('orders').select(columns).order('created_at', { ascending: false }).limit(MAX_ORDERS)
+      let query = client.from('orders').select(columns)
+      if (userId) query = query.eq(PCR_OWNER_COLUMN, userId)
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_ORDERS)
       if (!error && Array.isArray(data)) return data.map(readOrderRow).filter((o): o is StoreOrder => o !== null)
     } catch {
       // Try the next query, if any.
