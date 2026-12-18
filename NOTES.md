@@ -3355,3 +3355,9 @@ as before.
   size showed the same vial (GHK-Cu 100 mg showed the 50 mg label). `fromPcrProduct` now takes a size's own
   `sizes[].image` / `sizes[].coa_url` when PCR sends them (names asked of PCR's developer, 17 December 2026; not in
   the list yet), else the product's as before.
+- **Why PCR refused: deals apply to exact names only.** The staging log (17 December 2026, the retry placed the
+  order): `sent 200/88472 [GHK-CU 100mgx2@100]; pcr 180/79625 …; pricing.promoDiscount=20`, same exchange rate. The
+  first quote, sent with our name "GHK-Cu 100 mg", priced it without the Deal of the Week; the order, sent with PCR's
+  exact "GHK-CU 100mg", was checked with the $20 off. The 409 also has `errorCode` next to the sentence in `error`.
+  The app now quotes a second time with PCR's exact names whenever they differ from ours, so the order goes in with
+  the deal's total on the first try; the 409 retry stays as a fallback.

@@ -21,8 +21,9 @@
  *
  * Items name the product as PCR's `products.product` column, "exactly". The public product list has no such
  * field, so the quote is sent with our catalogue's name ("GLPTZ 10 mg"), which PCR's quote matches loosely, and it
- * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). The real order sends only
- * the customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
+ * answers with its exact name in `pricing.items` ("GLPTZ 10mg", seen 28 November 2026). PCR's deals apply only to
+ * exact names, so when a name differs the app quotes again with PCR's names; the real order sends only the
+ * customer's products, with PCR's exact names (pcrExactNames). The quote also lists a free BAC water gift
  * line; PCR's server adds that to the order itself and ignores one sent (its developer, 1 December 2026).
  */
 import { randomUUID } from 'node:crypto'
@@ -316,7 +317,16 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   if ('kind' in quoted) return quoted
   let { quote, pricing } = quoted
   // Only the customer's products, with PCR's exact names; PCR adds its free gift itself (and ignores one sent).
-  items = pcrExactNames(items, quote.pricing)
+  const exact = pcrExactNames(items, quote.pricing)
+  if (exact.some((item, i) => item.product !== items[i]!.product)) {
+    // PCR prices a loosely named item but applies its deals only by exact name: "GHK-Cu 100 mg" ×2 was quoted at $200,
+    // and the order, sent as "GHK-CU 100mg", was checked against $180 with the Deal of the Week's $20 off (409, 17
+    // December 2026). So quote again with PCR's names before placing; the quote saves nothing.
+    const again = await getQuote(fetchFn, request, exact, orderNumber, token)
+    if ('kind' in again) return again
+    ;({ quote, pricing } = again)
+  }
+  items = pcrExactNames(exact, quote.pricing)
 
   let placed: Record<string, unknown> | undefined
   for (let attempt = 0; attempt < 2 && !placed; attempt++) {

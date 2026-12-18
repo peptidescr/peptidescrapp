@@ -104,12 +104,37 @@ describe('placePcrOrder', () => {
       { product: 'Agua Bacteriostática 3ml (Regalo)', qty: 1, price: 0 },
     ]
     const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: quotedItems } })
-    const net = pcr(named, placed())
+    const net = pcr(named, named, placed())
     expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
-    expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual([
+    const exactItems = [
       { product: 'GLPTZ 10mg', qty: 2, price: 155 },
       { product: 'BAC Water 3ml', qty: 1, price: expect.any(Number) },
-    ])
+    ]
+    // Quoted again with PCR's names, then placed with them.
+    expect(net.orders()[1]!.body!.dryRun).toBe(true)
+    expect((net.orders()[1]!.body!.order as { items: unknown }).items).toEqual(exactItems)
+    expect((net.orders()[2]!.body!.order as { items: unknown }).items).toEqual(exactItems)
+  })
+
+  it("places with the total of a quote made with PCR's exact names, which is the one its deals apply to", async () => {
+    // As PCR answered on 17 December 2026: the Deal of the Week's $20 off at $200 only for the exact name.
+    const deal: Reply = (body) => {
+      const items = (body.order as { items: { product: string; qty: number }[] }).items
+      const exact = items.every((i) => i.product === 'GLPTZ 10mg' || i.product === 'BAC Water 3ml')
+      const pricing = exact ? { totalUsd: 300, totalCrc: 132708, promoDiscount: 20 } : { totalUsd: 320, totalCrc: 141555 }
+      const named = [
+        { product: 'GLPTZ 10mg', qty: 2, price: 155 },
+        { product: 'BAC Water 3ml', qty: 1, price: 10 },
+      ]
+      if (!body.dryRun && (body.order as { total_usd: number }).total_usd !== pricing.totalUsd) {
+        return Response.json({ error: 'Los precios cambiaron.', errorCode: 'price_changed', pricing }, { status: 409 })
+      }
+      return body.dryRun ? Response.json({ ...QUOTE, totalUsd: pricing.totalUsd, pricing: { ...pricing, items: named } }) : placed()(body)
+    }
+    const net = pcr(deal, deal, deal)
+    expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
+    expect(net.orders()).toHaveLength(3)
+    expect(net.orders()[2]!.body!.order).toMatchObject({ total_usd: 300, total_crc: 132708 })
   })
 
   it("quotes, then places with the quote's pricing, and hands back PCR's card page", async () => {
@@ -190,7 +215,7 @@ describe('placePcrOrder', () => {
     expect(await placePcrOrder(pcr(fields).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Producto desconocido.', field: 'items', reason: 'pcr-quote-400-bad_request (sent [GLPTZ 10 mgx2, BAC Water 3 mlx1])' })
     // Refused at the real order (the quote passed): says so, with PCR's names as sent.
     const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }] } })
-    const atOrder = await placePcrOrder(pcr(named, fields).fetchFn, request(), TOKEN)
+    const atOrder = await placePcrOrder(pcr(named, named, fields).fetchFn, request(), TOKEN)
     expect(atOrder.kind === 'refused' && atOrder.reason).toBe('pcr-order-400-bad_request (sent [GLPTZ 10mgx2, BAC Water 3 mlx1])')
     const unauthorized: Reply = () => Response.json({ error: 'sign_in_required' }, { status: 401 })
     expect(await placePcrOrder(pcr(quote, unauthorized).fetchFn, request(), TOKEN)).toEqual({ kind: 'unauthorized' })
