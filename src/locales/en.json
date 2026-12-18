@@ -1061,6 +1061,8 @@
     "volumeDiscount": "Volume discount",
     "volumeDiscountPercent": "Volume discount ({{percent}}%)",
     "quoting": "Getting the total from {{store}}…",
+    "promoDiscountCode": "Promo code {{code}}",
+    "cardFee": "Card fee",
     "orderPlaced": "Order placed",
     "orderLine": "{{number}} · arrives by {{date}}",
     "done": "Done",

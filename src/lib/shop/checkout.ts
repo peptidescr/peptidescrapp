@@ -110,7 +110,8 @@ export interface RewardsApplied {
 
 /** A discount the store took off the products: its deal (by name when known), the volume discount, or another. */
 export interface OrderDiscount {
-  kind: 'deal' | 'volume' | 'other'
+  /** 'promo': the customer's promo code (UPD), named by the code. */
+  kind: 'deal' | 'volume' | 'promo' | 'other'
   amount: number
   name?: string
   percent?: number
@@ -119,11 +120,13 @@ export interface OrderDiscount {
 export interface OrderTotals {
   currency: ShopCurrency
   goods?: number
-  /** Between `goods` and `discount`: what the store took off the products (Peptides CR's quote). */
+  /** Between `goods` and `discount`: what the store took off the products (the stores' quotes). */
   discounts?: OrderDiscount[]
   /** What else came off: points and credit (named in `rewards`). */
   discount?: number
   shipping?: number
+  /** UPD's card fee, when its admin sets one. */
+  cardFee?: number
   total: number
   rewards?: RewardsApplied
 }
@@ -153,13 +156,14 @@ function readTotals(value: unknown): OrderTotals | undefined {
   if (!isRecord(value) || (value.currency !== 'USD' && value.currency !== 'CRC') || typeof value.total !== 'number') return undefined
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
   const totals: OrderTotals = { currency: value.currency, total: value.total, goods: num(value.goods), discount: num(value.discount), shipping: num(value.shipping) }
+  if (num(value.cardFee)) totals.cardFee = num(value.cardFee)
   if (Array.isArray(value.discounts)) {
     const discounts = value.discounts
       .filter(isRecord)
       .slice(0, 6)
       .flatMap((d): OrderDiscount[] => {
         const amount = num(d.amount)
-        if (!amount || (d.kind !== 'deal' && d.kind !== 'volume' && d.kind !== 'other')) return []
+        if (!amount || (d.kind !== 'deal' && d.kind !== 'volume' && d.kind !== 'promo' && d.kind !== 'other')) return []
         const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().slice(0, 60) : undefined
         const percent = num(d.percent)
         return [{ kind: d.kind, amount, ...(name ? { name } : {}), ...(percent ? { percent } : {}) }]
@@ -320,8 +324,8 @@ export async function placeOrder(
 }
 
 /**
- * What the store would charge for this order, before it's placed (Peptides CR's quote: nothing is saved), with each
- * discount on its own line. Null when there's no quote: another store, no connection, or the store said no (placing
+ * What the store would charge for this order, before it's placed (the stores' quotes: nothing is saved), with each
+ * discount on its own line. Null when there's no quote: no connection, or the store said no (placing
  * the order then shows why).
  */
 export async function quoteOrder(

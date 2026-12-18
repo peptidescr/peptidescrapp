@@ -97,6 +97,35 @@ export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
     const rewards = redeem ? { tierDiscount: 0, freeDeliveryBy: null, rewards: rewardIds, rewardPoints, points, pointsValue, creditUsd } : null
     const discount = Math.round((90 - left) * 100) / 100
     const grandTotal = Math.round((90 - discount) * 100) / 100
+    // UPD's price check (18 December 2026): the same numbers in its quote's shape, at the top level; nothing is kept.
+    if (body.dryRun === true) {
+      placedAt.delete(orderNumber)
+      const promoCode = typeof body.promoCode === 'string' ? body.promoCode : null
+      return Response.json({
+        ok: true,
+        dryRun: true,
+        totalUsd: grandTotal,
+        shippingUsd: 0,
+        pricing: {
+          subtotal: 90,
+          volumeDiscount: 0,
+          dealSaving: 0,
+          deal: null,
+          promoDiscount: promo,
+          promoCode,
+          businessDiscount: 0,
+          shipping: 0,
+          protection: 0,
+          rewardsDiscount: Math.round((discount - promo) * 100) / 100,
+          giftCard: 0,
+          cardFee: 0,
+          total: grandTotal,
+        },
+        rewards,
+        giftCard: null,
+        items: [],
+      })
+    }
     return Response.json(
       {
         data: {

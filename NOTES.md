@@ -3411,3 +3411,25 @@ pay-bank links (never kept), and pay later. Changed:
 Not done: paying in colones (the doc allows `currency: CRC`), which would change the checkout. The doc's test account
 has $100 credit and 5,000 points once signed up in the PCR app. Checked: typecheck, lint, tests for both brands (the
 old `brands.test` failure on PCR only).
+
+## UPD's real total before Place order (18 December 2026, on `staging`)
+
+UPD's developer: "the price check is live". `POST /api/orders` with the order's body plus `dryRun: true` (only `items`
+is required; signed in with `channel: "app"` and the Bearer token, the tier and rewards apply; the address gives live
+shipping, card adds the card fee if one is set); nothing is saved, spent or sent. The reply is at the top level:
+`{ ok, dryRun, totalUsd, shippingUsd, pricing: { subtotal, volumeDiscount, dealSaving, deal, promoDiscount, promoCode,
+businessDiscount, shipping, protection, rewardsDiscount, giftCard, cardFee, total }, rewards, giftCard, items }`. Show
+`totalUsd` as the total ("on big carts dealSaving can look odd"); placing sends the same body without dryRun and no
+total. Errors as an order's (400 with field messages, 401).
+- `/api/orders/quote` now quotes UPD too (`quoteUpdOrder`, `readUpdQuote` in `netlify/lib/checkout.ts`), with the body
+  `buildStoreRequest` builds for the order plus `dryRun`. Lines: products, volume discount, the deal (by `pricing.deal`
+  when it's a name), the promo code (new `promo` kind, "Promo code SAVE5"), other savings, points and credit
+  (`rewardsDiscount`), shipping, the card fee (new `cardFee` row), total. Lines that don't add up to `totalUsd` are
+  left out. A reply not marked `dryRun: true` is no quote and is logged (`upd-quote-not-dry-run`): it would mean UPD
+  ignored the flag.
+- The checkout asks on both brands now, in the same existing totals box; on UPD the promo code is sent with the quote
+  and a new code asks again. A code UPD refuses leaves the estimate; placing the order shows UPD's message as before.
+- Placing a UPD order is unchanged. The mock store answers `dryRun` in UPD's shape.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser. **First staging check:** UPD has no sandbox, so after reaching checkout's last step once, confirm in UPD's
+admin that no order was created.

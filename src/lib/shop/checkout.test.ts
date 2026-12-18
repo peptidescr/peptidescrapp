@@ -170,12 +170,23 @@ describe('quoteOrder', () => {
     expect(totals).toEqual({ currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }] })
   })
 
+  it("sends UPD's promo code with the quote, and reads its promo line and card fee", async () => {
+    let body: Record<string, unknown> | undefined
+    const fetchFn = (async (_url: string, init?: RequestInit) => {
+      body = JSON.parse(String(init?.body))
+      return Response.json({ ok: true, totals: { currency: 'USD', total: 97.5, goods: 100, discounts: [{ kind: 'promo', amount: 5, name: 'SAVE5' }], cardFee: 2.5 } })
+    }) as unknown as typeof fetch
+    const totals = await quoteOrder([{ ref: 'bpc-157-5mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc', promoCode: 'SAVE5' })
+    expect(body).toMatchObject({ promoCode: 'SAVE5' })
+    expect(totals).toEqual({ currency: 'USD', total: 97.5, goods: 100, discounts: [{ kind: 'promo', amount: 5, name: 'SAVE5' }], cardFee: 2.5 })
+  })
+
   it('gives nothing without a sign-in, a quote, or a connection', async () => {
     const never = (async () => {
       throw new Error('should not be asked')
     }) as unknown as typeof fetch
     expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', never, {})).toBeNull()
-    const noQuote = (async () => Response.json({ ok: false, error: 'no-quote' }, { status: 404 })) as unknown as typeof fetch
+    const noQuote = (async () => Response.json({ ok: false, error: 'refused', message: 'That promo code is not valid.' }, { status: 422 })) as unknown as typeof fetch
     expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', noQuote, { accessToken: 't' })).toBeNull()
     const offline = (async () => {
       throw new TypeError('Failed to fetch')

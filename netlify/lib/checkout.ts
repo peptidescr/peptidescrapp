@@ -317,13 +317,15 @@ export function appAttribution(now: Date): { source: string; medium: string; lan
  * A UPD order as its API documents it (UPD API doc §4), plus what its own website sends and its developer asked for
  * (2026-11-18): the promo code, shipping protection (off: the app doesn't offer it) and attribution; and the
  * signed-in customer's token, which links the order to their account. (Peptides CR: netlify/lib/pcrOrders.ts.)
+ * `dryRun`: UPD's price check (see readUpdQuote), the same body; nothing is saved, spent or sent.
  */
-export function buildStoreRequest(request: CheckoutRequest, token?: string, now: Date = new Date()): StoreRequest {
+export function buildStoreRequest(request: CheckoutRequest, token?: string, now: Date = new Date(), options: { dryRun?: boolean } = {}): StoreRequest {
   const { customer } = request
   const { line1, line2, city, region, postalCode } = customer.address
   // The spec (§4) spells the ZIP `postalCode`; UPD's own checkout sends `postal_code`. Both go until the
   // first sandbox order shows which their API reads.
   const body = JSON.stringify({
+    ...(options.dryRun ? { dryRun: true } : {}),
     fullName: customer.name,
     email: customer.email,
     phone: customer.phone,
@@ -368,7 +370,8 @@ export interface RewardsApplied {
  * known), the volume discount (with its percentage), or another one.
  */
 export interface OrderDiscount {
-  kind: 'deal' | 'volume' | 'other'
+  /** 'promo': the customer's promo code (UPD), named by the code. */
+  kind: 'deal' | 'volume' | 'promo' | 'other'
   amount: number
   name?: string
   percent?: number
@@ -377,11 +380,13 @@ export interface OrderDiscount {
 export interface OrderTotals {
   currency: StorePrice['currency']
   goods?: number
-  /** Between `goods` and `discount`: what the store took off the products (Peptides CR's quote). */
+  /** Between `goods` and `discount`: what the store took off the products (the stores' quotes). */
   discounts?: OrderDiscount[]
   /** What else came off: points and credit (named in `rewards`). */
   discount?: number
   shipping?: number
+  /** UPD's card fee, when its admin sets one (UPD's quote). */
+  cardFee?: number
   total: number
   rewards?: RewardsApplied
 }
@@ -506,6 +511,106 @@ export function readStoreAnswer(status: number, body: unknown): StoreAnswer {
   // A clear refusal: a 4xx (no order is created for any of them).
   if (status >= 400 && status < 500) return { kind: 'refused', message: updRefusal(body) }
   return { kind: 'unconfirmed' }
+}
+
+// ---------------------------------------------------------------------------
+// UPD's price check.
+// ---------------------------------------------------------------------------
+
+export type UpdQuote =
+  | { kind: 'quoted'; totals: OrderTotals }
+  /** No quote: UPD's message (400 with field messages, e.g. a promo code it doesn't take), or why, for the log. */
+  | { kind: 'refused'; message?: string; field?: string; reason?: string }
+  | { kind: 'unauthorized' }
+
+const UPD_QUOTE_TIMEOUT_MS = 8_000
+
+const cents = (n: number) => Math.round(n * 100) / 100
+
+/** The deal's name, as a string or an object with one (the shape of `pricing.deal` wasn't given). */
+function dealName(value: unknown): string | undefined {
+  if (typeof value === 'string') return field(value, 60)
+  if (isRecord(value)) return field(value.name, 60) ?? field(value.title, 60) ?? field(value.label, 60)
+  return undefined
+}
+
+/**
+ * UPD's price check (its developer, 18 December 2026): POST /api/orders with an order's body plus `dryRun: true`;
+ * nothing is saved, spent or sent. Signed in with `channel: "app"`, the tier and rewards apply; the address gives
+ * the live shipping price, and card adds the card fee if one is set. The reply is at the top level:
+ * `{ ok, dryRun, totalUsd, shippingUsd, pricing: { subtotal, volumeDiscount, dealSaving, deal, promoDiscount,
+ * promoCode, businessDiscount, shipping, protection, rewardsDiscount, giftCard, cardFee, total }, rewards, giftCard,
+ * items }`. Errors as an order's: 400 with field messages, 401 to sign in again.
+ *
+ * `totalUsd` is always the total ("on big carts dealSaving can look odd (it's the extra saving on top of the volume
+ * discount), so always show totalUsd as the final price"). The lines are shown only when they add up to it;
+ * otherwise only shipping, points and credit, and the total. A reply that isn't marked `dryRun` is no quote (and is
+ * logged: it could mean an order was placed).
+ */
+export function readUpdQuote(status: number, body: unknown): UpdQuote {
+  if (status === 401) return { kind: 'unauthorized' }
+  const b = isRecord(body) ? (isRecord(body.data) ? body.data : body) : {}
+  if (status >= 400 && status < 500) return { kind: 'refused', message: updRefusal(b) }
+  const charged = money(b.totalUsd)
+  if (status < 200 || status >= 300) return { kind: 'refused', reason: `upd-quote-${status}` }
+  if (b.dryRun !== true) return { kind: 'refused', reason: 'upd-quote-not-dry-run' }
+  if (charged === undefined) return { kind: 'refused', reason: 'upd-quote-no-total' }
+
+  const p = isRecord(b.pricing) ? b.pricing : {}
+  const totals: OrderTotals = { currency: 'USD', total: charged }
+  const shipping = money(b.shippingUsd) ?? money(p.shipping)
+  if (shipping !== undefined) totals.shipping = shipping
+  const fromRewards = money(p.rewardsDiscount)
+  if (fromRewards) totals.discount = cents(fromRewards)
+  const cardFee = money(p.cardFee)
+  if (cardFee) totals.cardFee = cents(cardFee)
+  const applied = readRewardsApplied(b.rewards)
+  if (applied) totals.rewards = applied
+
+  const goods = money(p.subtotal)
+  if (goods === undefined) return { kind: 'quoted', totals }
+  const discounts: OrderDiscount[] = []
+  const volume = money(p.volumeDiscount)
+  if (volume) discounts.push({ kind: 'volume', amount: cents(volume) })
+  const deal = money(p.dealSaving)
+  if (deal) {
+    const name = dealName(p.deal)
+    discounts.push({ kind: 'deal', amount: cents(deal), ...(name ? { name } : {}) })
+  }
+  const promo = money(p.promoDiscount)
+  if (promo) {
+    const code = typeof p.promoCode === 'string' && PROMO_CODE.test(p.promoCode) ? p.promoCode : undefined
+    discounts.push({ kind: 'promo', amount: cents(promo), ...(code ? { name: code } : {}) })
+  }
+  const business = money(p.businessDiscount)
+  if (business) discounts.push({ kind: 'other', amount: cents(business) })
+  // Shipping protection and gift cards aren't shown (the app sends neither), so any of them leaves the lines out.
+  const lines = goods - discounts.reduce((sum, d) => sum + d.amount, 0) + (shipping ?? 0) + (totals.cardFee ?? 0) - (totals.discount ?? 0)
+  if (Math.abs(lines - charged) >= 0.01) {
+    console.error(`orders: upd quote lines don't add up (${cents(lines)} against ${charged}); shown without them`)
+    return { kind: 'quoted', totals }
+  }
+  return { kind: 'quoted', totals: { ...totals, goods, ...(discounts.length ? { discounts } : {}) } }
+}
+
+/** What UPD would charge for this order (its price check; nothing is saved), for the app to show before it's placed. */
+export async function quoteUpdOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<UpdQuote> {
+  const storeRequest = buildStoreRequest(request, token, new Date(), { dryRun: true })
+  try {
+    const response = await fetchFn(storeRequest.url, {
+      method: 'POST',
+      headers: storeRequest.headers,
+      body: storeRequest.body,
+      signal: AbortSignal.timeout(UPD_QUOTE_TIMEOUT_MS),
+    })
+    const body: unknown = await response.json().catch(() => null)
+    const quote = readUpdQuote(response.status, body)
+    if (quote.kind !== 'quoted') console.error(`orders: upd quote answered ${response.status} (${quote.kind}${quote.kind === 'refused' && quote.reason ? `, ${quote.reason}` : ''})`)
+    return quote
+  } catch (err) {
+    console.error('orders: upd quote request failed:', err instanceof Error ? err.name : 'error')
+    return { kind: 'refused', reason: 'upd-quote-request-failed' }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -736,12 +841,13 @@ async function readOrderRequest(
 
 export type QuoteResponseBody =
   | { ok: true; totals: OrderTotals }
-  | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unauthorized' | 'no-quote'; field?: string; message?: string; reason?: string }
+  | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
 /**
  * POST /api/orders/quote: what the store would charge for this order, without placing it, so the checkout shows the
- * real total and its discounts (the store's deal by name) before the customer taps Place order. Peptides CR only (its
- * `dryRun`); UPD has no quote, so 404 `no-quote`. The same body and checks as an order, apart from the research box.
+ * real total and its discounts (the store's deal by name) before the customer taps Place order. Both stores' `dryRun`:
+ * Peptides CR's (netlify/lib/pcrOrders.ts) and UPD's (18 December 2026, readUpdQuote). The same body and checks as
+ * an order, apart from the research box.
  */
 export async function handleQuoteRequest(
   req: Request,
@@ -751,11 +857,10 @@ export async function handleQuoteRequest(
   fetchFn: FetchLike,
 ): Promise<Response> {
   const send = (body: QuoteResponseBody, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
-  if (brand !== 'pcr') return send({ ok: false, error: 'no-quote' }, 404)
   const read = await readOrderRequest(req, brand, env, environment, { quote: true })
   if (read instanceof Response) return read
   const { parsed, token } = read
-  const result = await quotePcrOrder(fetchFn, parsed.request, token)
+  const result = brand === 'pcr' ? await quotePcrOrder(fetchFn, parsed.request, token) : await quoteUpdOrder(fetchFn, parsed.request, token)
   if (result.kind === 'quoted') return send({ ok: true, totals: result.totals }, 200)
   if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
   if (result.kind === 'refused') {

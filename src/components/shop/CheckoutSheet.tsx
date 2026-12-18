@@ -50,10 +50,10 @@ import { StoreAccountForms, type AccountMode } from './StoreSignIn'
 type Step = 'cart' | 'confirm' | 'details' | 'result'
 
 /**
- * Peptides CR quotes an order before it's placed (its `dryRun`), so the checkout shows its real total, with its deal
- * and volume discount by name, above Place order. UPD has no quote: its checkout shows the estimate as before.
+ * Both stores quote an order before it's placed (their `dryRun`: Peptides CR's, and UPD's from 18 December 2026), so
+ * the checkout shows the real total, with the deal, volume discount, promo code and rewards, above Place order.
  */
-const QUOTES = BRAND.id === 'pcr'
+const QUOTES = true
 /** How long the details must rest before the quote is asked for (typing an address doesn't ask at every key). */
 const QUOTE_WAIT_MS = 700
 
@@ -173,12 +173,15 @@ export function CheckoutSheet({
   // The store's own total, asked for once the details are complete (the research box aside) and again when anything
   // that could change the price does: the products, payment, points and credit, or the address.
   const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
+  // UPD's promo code, once it's a well-formed code (UPD checks it; one it refuses leaves the estimate showing).
+  const quotePromo = PROMO_ENABLED ? (cleanPromoCode(promo) ?? '') : ''
   const quoteKey =
     QUOTES && (step === 'details' || step === 'confirm') && !(SIGN_IN_TO_ORDER && !customer) && view.lines.length > 0 && !firstInvalidField({ ...effective, researchUseAck: true }, BRAND.id)
       ? JSON.stringify([
           view.lines.map(({ line }) => [line.ref, line.qty]),
           effective.paymentMethod,
           quoteRedeem ?? null,
+          quotePromo,
           [effective.line1, effective.line2, effective.city, effective.region, effective.postalCode].map((v) => v.trim()),
           locale,
         ])
@@ -189,7 +192,7 @@ export function CheckoutSheet({
       effective,
       locale,
       fetch,
-      { ref: currentReferral(), accessToken: await storeAccessToken(), ...(quoteRedeem ? { redeem: quoteRedeem } : {}) },
+      { ref: currentReferral(), accessToken: await storeAccessToken(), ...(quoteRedeem ? { redeem: quoteRedeem } : {}), ...(quotePromo ? { promoCode: quotePromo } : {}) },
       signal,
     ),
   )
@@ -927,6 +930,7 @@ function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale })
       {totals.discounts?.map((d, i) => row(discountLabel(d, t), -d.amount, false, `discount-${i}`))}
       {totals.discount ? row(t('checkout.discount'), -totals.discount) : null}
       {totals.shipping !== undefined && row(t('checkout.shipping'), totals.shipping)}
+      {totals.cardFee ? row(t('checkout.cardFee'), totals.cardFee) : null}
       {row(t('checkout.total'), totals.total, true)}
       {totals.rewards && <RewardsAppliedNote applied={totals.rewards} locale={locale} />}
     </dl>
@@ -937,6 +941,7 @@ function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale })
 function discountLabel(d: OrderDiscount, t: (key: string, options?: Record<string, unknown>) => string): string {
   if (d.kind === 'deal') return d.name ?? t('checkout.dealDiscount')
   if (d.kind === 'volume') return d.percent ? t('checkout.volumeDiscountPercent', { percent: d.percent }) : t('checkout.volumeDiscount')
+  if (d.kind === 'promo') return d.name ? t('checkout.promoDiscountCode', { code: d.name }) : t('checkout.promo')
   return t('checkout.discount')
 }
 

@@ -6,9 +6,11 @@ import {
   customerToken,
   findChargxForward,
   handleOrderRequest,
+  handleQuoteRequest,
   isAllowedPaymentUrl,
   parseCheckoutRequest,
   readStoreAnswer,
+  readUpdQuote,
   startChargxPayment,
   startUpdCardPayment,
 } from './checkout.ts'
@@ -553,5 +555,90 @@ describe('handleOrderRequest', () => {
     expect(tracked.paymentTracked).toBe(true)
     const untracked = (await (await handleOrderRequest(post(updInput()), 'upd', {}, 'staging', order().fetchFn)).json()) as Record<string, unknown>
     expect(untracked).not.toHaveProperty('paymentTracked')
+  })
+})
+
+describe("UPD's price check (dryRun, 18 December 2026)", () => {
+  // The reply's shape as UPD's developer gave it; the values are made up.
+  const quote = (pricing: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
+    ok: true,
+    dryRun: true,
+    totalUsd: 248.5,
+    shippingUsd: 0,
+    pricing: {
+      subtotal: 300,
+      volumeDiscount: 30,
+      dealSaving: 10,
+      deal: 'Holiday Deal',
+      promoDiscount: 5,
+      promoCode: 'SAVE5',
+      businessDiscount: 0,
+      shipping: 0,
+      protection: 0,
+      rewardsDiscount: 9,
+      giftCard: 0,
+      cardFee: 2.5,
+      total: 248.5,
+      ...pricing,
+    },
+    rewards: { points: 300, pointsValue: 9, creditUsd: 0 },
+    giftCard: null,
+    items: [],
+    ...over,
+  })
+
+  it('shows each line when they add up to totalUsd: volume, the deal by name, the promo code, points, card fee', () => {
+    expect(readUpdQuote(200, quote())).toEqual({
+      kind: 'quoted',
+      totals: {
+        currency: 'USD',
+        total: 248.5,
+        goods: 300,
+        discounts: [
+          { kind: 'volume', amount: 30 },
+          { kind: 'deal', amount: 10, name: 'Holiday Deal' },
+          { kind: 'promo', amount: 5, name: 'SAVE5' },
+        ],
+        discount: 9,
+        shipping: 0,
+        cardFee: 2.5,
+        rewards: { pointsUsed: 300, pointsValueUsd: 9 },
+      },
+    })
+  })
+
+  it('always shows totalUsd as the total, leaving out lines that don’t add up to it (a big cart’s dealSaving)', () => {
+    const odd = readUpdQuote(200, quote({ dealSaving: 60 }))
+    expect(odd.kind === 'quoted' && odd.totals).toEqual({ currency: 'USD', total: 248.5, shipping: 0, discount: 9, cardFee: 2.5, rewards: { pointsUsed: 300, pointsValueUsd: 9 } })
+  })
+
+  it('takes no quote from a reply not marked dryRun, and passes refusals on', () => {
+    expect(readUpdQuote(201, { data: { order: { orderNumber: 'USP-1', grandTotal: 10 } } })).toEqual({ kind: 'refused', reason: 'upd-quote-not-dry-run' })
+    expect(readUpdQuote(400, { error: 'bad_request', fields: { promoCode: 'That promo code is not valid.' } })).toEqual({ kind: 'refused', message: 'That promo code is not valid.' })
+    expect(readUpdQuote(401, { error: 'Sign in again.' })).toEqual({ kind: 'unauthorized' })
+    expect(readUpdQuote(200, quote({}, { totalUsd: undefined }))).toEqual({ kind: 'refused', reason: 'upd-quote-no-total' })
+  })
+
+  it('/api/orders/quote sends UPD the order with dryRun, signed in, without the research box yet', async () => {
+    const SITE = 'https://app.example.com'
+    const net = routes({ 'https://www.usapeptidedepot.com/api/orders': () => Response.json(quote()) })
+    const req = new Request(`${SITE}/api/orders/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: SITE, Authorization: 'Bearer aaa.bbb.ccc' },
+      body: JSON.stringify(updInput({ researchUseAck: false, promoCode: 'SAVE5' })),
+    })
+    const res = await handleQuoteRequest(req, 'upd', UPD_ENV, 'staging', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, totals: { total: 248.5 } })
+    expect(net.calls).toHaveLength(1)
+    expect(net.calls[0]!.headers?.Authorization).toBe('Bearer aaa.bbb.ccc')
+    expect(JSON.parse(net.calls[0]!.body!)).toMatchObject({ dryRun: true, channel: 'app', promoCode: 'SAVE5', items: [{ slug: 'bpc-157-5mg', quantity: 2 }] })
+  })
+
+  it('places the real order without dryRun', () => {
+    const parsed = parseCheckoutRequest(updInput(), 'upd')
+    if (!parsed.ok) throw new Error('bad input')
+    expect(JSON.parse(buildStoreRequest(parsed.request, 'aaa.bbb.ccc').body)).not.toHaveProperty('dryRun')
+    expect(JSON.parse(buildStoreRequest(parsed.request, 'aaa.bbb.ccc', new Date(), { dryRun: true }).body)).toMatchObject({ dryRun: true })
   })
 })

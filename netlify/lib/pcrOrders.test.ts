@@ -355,7 +355,7 @@ describe('quoting a PCR order before it is placed', () => {
     expect(net.orders().every((o) => o.body!.dryRun === true)).toBe(true)
   })
 
-  it('has its own endpoint: no research box needed yet, a sign-in needed, and none for UPD', async () => {
+  it('has its own endpoint: no research box needed yet, and a sign-in needed', async () => {
     const SITE = 'https://app.example.com'
     const post = (body: unknown, auth = true) =>
       new Request(`${SITE}/api/orders/quote`, {
@@ -370,9 +370,6 @@ describe('quoting a PCR order before it is placed', () => {
     expect(net.orders()).toHaveLength(1)
     expect(net.orders()[0]!.body!.dryRun).toBe(true)
     expect((await handleQuoteRequest(post(input(), false), 'pcr', {}, 'production', pcr().fetchFn)).status).toBe(401)
-    const upd = await handleQuoteRequest(post(input()), 'upd', {}, 'staging', pcr().fetchFn)
-    expect(upd.status).toBe(404)
-    expect(await upd.json()).toEqual({ ok: false, error: 'no-quote' })
     // From another site: refused before anything is asked.
     const elsewhere = new Request(`${SITE}/api/orders/quote`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{}' })
     expect((await handleQuoteRequest(elsewhere, 'pcr', {}, 'production', pcr().fetchFn)).status).toBe(403)

@@ -1061,6 +1061,8 @@
     "volumeDiscount": "Descuento por volumen",
     "volumeDiscountPercent": "Descuento por volumen ({{percent}} %)",
     "quoting": "Consultando el total con {{store}}…",
+    "promoDiscountCode": "Código promocional {{code}}",
+    "cardFee": "Cargo por tarjeta",
     "orderPlaced": "Pedido hecho",
     "orderLine": "{{number}} · llega a más tardar el {{date}}",
     "done": "Listo",
