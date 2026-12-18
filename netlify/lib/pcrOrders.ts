@@ -9,6 +9,7 @@
  *   2. The order: the same body without dryRun, with `order.total_usd/total_crc` set to the quote's `pricing`
  *      totals. PCR checks them against the shelf price and applies the rewards itself. 409 price_changed means PCR's
  *      exchange rate refreshed in between (about hourly): a fresh quote, then the order with its totals (done once).
+ *      Since 17 December 2026 PCR's 409 can carry a sentence in `error` instead of the code; see isPriceChanged.
  *
  * The reply has `orderNumber`, `totalUsd`, `totalCrc`, `rewards`, and `paymentToken` (card: PCR's pay-card page)
  * or `bankPaymentToken` (SINPE or bank transfer: its pay-bank page). Errors: 400 with `fields`, 401, 403
@@ -173,9 +174,23 @@ async function post(fetchFn: FetchLike, token: string, body: Record<string, unkn
   return { status: response.status, json }
 }
 
+/** PCR's 409 codes that aren't about the price; at the order step they stay refusals. */
+const REDEEM_CODES = new Set(['redeem_refused', 'redeem_changed'])
+
 /**
- * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's (product names,
- * quantities and prices only; no customer data).
+ * Whether the order step's answer says the price moved. PCR documented `409 { error: "price_changed" }`; on 17
+ * December 2026 its `error` was a sentence instead ("Los precios cambiaron mientras el carrito estaba abierto. Revise
+ * el nuevo total."), so the app stopped quoting again. Any 409 that isn't a redeem code now counts.
+ */
+function isPriceChanged(status: number, json: unknown): boolean {
+  if (status !== 409) return false
+  const b = payload(json)
+  return ![b.error, b.code, b.error_code].some((c) => typeof c === 'string' && REDEEM_CODES.has(c))
+}
+
+/**
+ * Why PCR refused with price_changed, for diagnosis: the totals and items we sent against PCR's, the reply's field
+ * names, and its money figures (product names, quantities and prices only; no customer data).
  */
 function priceChangedReason(attempt: number, items: { product: string; qty: number; price: number }[], sent: Pricing, body: Record<string, unknown>): string {
   const list = (raw: unknown) =>
@@ -187,9 +202,15 @@ function priceChangedReason(attempt: number, items: { product: string; qty: numb
           .join(', ')
       : 'none'
   const theirs = isRecord(body.pricing) ? body.pricing : {}
-  const fresh = readPricing(theirs)
-  const keys = Object.keys(isRecord(body.pricing) ? body.pricing : body).slice(0, 12).join(',')
-  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : `no totals, keys: ${keys}`} [${list(theirs.items)}])`
+  const fresh = readPricing(theirs) ?? readPricing(body)
+  const figures = (record: Record<string, unknown>, prefix: string) =>
+    Object.entries(record)
+      .filter(([k, v]) => typeof v === 'number' && /total|price|amount|usd|crc|rate|discount|deal|promo|shipping|saving/i.test(k))
+      .slice(0, 8)
+      .map(([k, v]) => `${prefix}${k.slice(0, 30)}=${String(v)}`)
+  const money = [...figures(body, ''), ...figures(theirs, 'pricing.')].join(',')
+  const keys = [...Object.keys(body), ...Object.keys(theirs).map((k) => `pricing.${k}`)].slice(0, 16).join(',')
+  return `pcr-price_changed (try ${attempt + 1}; sent ${sent.totalUsd}/${sent.totalCrc} [${list(items)}]; pcr ${fresh ? `${fresh.totalUsd}/${fresh.totalCrc}` : 'no totals'} [${list(theirs.items)}]; keys: ${keys}${money ? `; ${money}` : ''})`
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f<>]/g, ' ')
     .slice(0, 600)
@@ -309,14 +330,12 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
       console.error('orders: pcr order request failed:', name)
       return { kind: 'unconfirmed', reason: name === 'TimeoutError' ? 'pcr-timeout' : `pcr-request-${name.slice(0, 40)}` }
     }
-    if (status === 409 && errorCode(json) === 'price_changed') {
+    if (isPriceChanged(status, json)) {
       // PCR's exchange rate refreshed (about hourly) between the quote and the order: quote again, as PCR's
-      // developer said, and place with the new quote's totals. Nothing was saved.
-      if (attempt === 1) {
-        const reason = priceChangedReason(attempt, items, pricing, payload(json))
-        console.error(`orders: ${reason}`)
-        return { kind: 'refused', message: refusalMessage(json), reason }
-      }
+      // developer said, and place with the new quote's totals. Nothing was saved. Logged each time, with figures.
+      const reason = priceChangedReason(attempt, items, pricing, payload(json))
+      console.error(`orders: ${reason}`)
+      if (attempt === 1) return { kind: 'refused', message: refusalMessage(json), reason }
       const again = await getQuote(fetchFn, request, items, orderNumber, token)
       if ('kind' in again) return again
       ;({ quote, pricing } = again)

@@ -3343,3 +3343,11 @@ as before.
   the exact Rewards moment headlessly (an imitated translator didn't hit it); the guard covers every such moment.
 - **Install instructions are gone once the app runs from the home screen:** Settings' Install section is hidden, and
   the setup wizard skips its install step (its progress counts 6 steps then). In a browser they show as before.
+- **Peptides CR orders refused with "Prices moved while this cart was open"** (production, 17 December 2026). PCR's
+  409 now puts that sentence in `error` instead of the documented `price_changed` code (log: `orders: pcr order
+  refused (409 Los precios cambiaron mientras el carrito estaba abierto. Revise el nuevo total.)`), so the app never
+  quoted again and logged no figures. `isPriceChanged` in `netlify/lib/pcrOrders.ts` now takes any order-step 409
+  that isn't a redeem code; each one is logged as `orders: pcr-price_changed (try N; sent …; pcr …; keys: …)`
+  with the totals sent and the reply's field names and money figures. If PCR refuses on every try, the cause is on
+  PCR's side (its quote and its order check disagree); the week's "Deal of the Week" ($20 off from $200) is the
+  likely trigger, not confirmed.

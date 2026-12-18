@@ -159,8 +159,28 @@ describe('placePcrOrder', () => {
     expect(twice.kind).toBe('refused')
     // Says what was sent against what PCR wanted (names, quantities, prices only).
     expect(twice.kind === 'refused' && twice.reason).toBe(
-      'pcr-price_changed (try 2; sent 330/147000 [GLPTZ 10 mgx2@155, BAC Water 3 mlx1@10]; pcr 330/146553 [none])',
+      'pcr-price_changed (try 2; sent 330/147000 [GLPTZ 10 mgx2@155, BAC Water 3 mlx1@10]; pcr 330/146553 [none]; keys: error,pricing,pricing.totalUsd,pricing.totalCrc; pricing.totalUsd=330,pricing.totalCrc=146553)',
     )
+  })
+
+  it("quotes afresh when PCR's 409 says it in a sentence instead of the price_changed code (17 December 2026)", async () => {
+    const sentence: Reply = () =>
+      Response.json({ error: 'Los precios cambiaron mientras el carrito estaba abierto. Revise el nuevo total.', expectedTotalUsd: 180 }, { status: 409 })
+    const net = pcr(quote, sentence, quote, placed())
+    expect((await placePcrOrder(net.fetchFn, request(), TOKEN)).kind).toBe('placed')
+    expect(net.orders()[2]!.body!.dryRun).toBe(true)
+    // Twice: PCR's sentence for the customer, and the figures in the reason.
+    const twice = await placePcrOrder(pcr(quote, sentence, quote, sentence).fetchFn, request(), TOKEN)
+    expect(twice).toEqual({
+      kind: 'refused',
+      message: 'Los precios cambiaron mientras el carrito estaba abierto. Revise el nuevo total.',
+      reason: 'pcr-price_changed (try 2; sent 330/146553 [GLPTZ 10 mgx2@155, BAC Water 3 mlx1@10]; pcr no totals [none]; keys: error,expectedTotalUsd; expectedTotalUsd=180)',
+    })
+    // A redeem refusal at the order step is still passed on at once, without quoting again.
+    const redeem: Reply = () => Response.json({ error: 'redeem_changed', message: 'Tu saldo cambió.' }, { status: 409 })
+    const redeemNet = pcr(quote, redeem)
+    expect(await placePcrOrder(redeemNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed' })
+    expect(redeemNet.orders()).toHaveLength(2)
   })
 
   it("passes PCR's refusals on with its message, and a refused token as a sign-in problem", async () => {
