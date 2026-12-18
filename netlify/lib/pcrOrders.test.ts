@@ -206,6 +206,11 @@ describe('placePcrOrder', () => {
     const redeemNet = pcr(quote, redeem)
     expect(await placePcrOrder(redeemNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed' })
     expect(redeemNet.orders()).toHaveLength(2)
+    // The same with the code in `errorCode` and a sentence in `error`, as PCR now answers.
+    const redeemSentence: Reply = () => Response.json({ error: 'Tu saldo cambió.', errorCode: 'redeem_changed' }, { status: 409 })
+    const sentenceNet = pcr(quote, redeemSentence)
+    expect(await placePcrOrder(sentenceNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed' })
+    expect(sentenceNet.orders()).toHaveLength(2)
   })
 
   it("passes PCR's refusals on with its message, and a refused token as a sign-in problem", async () => {

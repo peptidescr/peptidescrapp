@@ -106,9 +106,11 @@ function refusalMessage(body: unknown): string | undefined {
   return clean(fieldMessage) ?? clean(b.message) ?? clean(error)
 }
 
+/** PCR's code: `errorCode` when it sends one (17 December 2026, with a sentence in `error`), else `error`. */
 function errorCode(body: unknown): string | undefined {
-  const e = payload(body).error
-  return typeof e === 'string' ? e : undefined
+  const b = payload(body)
+  if (typeof b.errorCode === 'string' && b.errorCode.trim()) return b.errorCode
+  return typeof b.error === 'string' ? b.error : undefined
 }
 
 interface Pricing {
@@ -186,7 +188,7 @@ const REDEEM_CODES = new Set(['redeem_refused', 'redeem_changed'])
 function isPriceChanged(status: number, json: unknown): boolean {
   if (status !== 409) return false
   const b = payload(json)
-  return ![b.error, b.code, b.error_code].some((c) => typeof c === 'string' && REDEEM_CODES.has(c))
+  return ![b.error, b.errorCode, b.code, b.error_code].some((c) => typeof c === 'string' && REDEEM_CODES.has(c))
 }
 
 /**
