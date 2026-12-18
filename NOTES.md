@@ -3385,3 +3385,29 @@ inferred from its name, to be confirmed on staging (the account's own orders sti
 account existed (guest orders under the same email) won't show if their `customer_user_id` is empty. UPD is
 unchanged (row-level security only) until its column is known. Account sync already filtered on `user_id`.
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only).
+
+## Checked against Peptides CR's app doc (18 December 2026, on `staging`)
+
+PCR's developer sent "Peptides CR app sign-up, login, orders and rewards" (a PDF, kept outside the repo): base URL
+`https://catalog.peptidescostarica.net`, browser calls allowed from `app.peptidescostarica.net` and
+`*--peptidescr.netlify.app`, PCR's own Supabase, Turnstile site key `0x4AAAAAAGLueM1Dr_eG936S` (public; it goes in the
+PCR site's `VITE_TURNSTILE_SITE_KEY`). The app already followed it for: sign-up and reset (paths, fields, `lang`,
+Turnstile actions, the generic reply), login with Supabase (plus the captcha token PCR asked for on 28 November),
+rewards (every number from `rules`, unavailable rewards can't be chosen: only free delivery on PCR now), invites
+(`?invite=`, never `?ref=`, sent as `referralCode`), the order body and quote-then-order flow, the pay-card and
+pay-bank links (never kept), and pay later. Changed:
+- **Orders tab:** PCR's ownership rule is "a confirmed account with the same email as the order", so the filter from
+  earlier today became `customer_user_id = <user id> OR customer_email = "<account email>"` (`pcrOwnerFilter`); an
+  email with a quote or backslash falls back to the user id; nothing is read without a user id.
+- **Pay later:** PCR's message is in `error` ("a message to show, Spanish and English"); `pickMessage` now reads it
+  when it's a sentence, so the customer sees PCR's words instead of the app's generic "can't be paid here".
+- **Sign-up:** PCR's empty phone is left out (`phone?`); passwords over 128 characters are refused in the form
+  ("Use 128 characters or fewer"); `bot_check` and `rate_limited` without a message show the app's existing "security
+  check didn't go through" / "too many tries" instead of "couldn't create the account" (`formProblemKey`, both forms).
+- **Wrong password on PCR** adds: customers who only used the website's emailed code have no password yet and can
+  make one with "Forgot password?" (the doc's heads-up).
+- **Rewards switched off** (`enabled: false`): "Rewards are paused" now also says the kept balance (points, their
+  value, credit), as the doc asks.
+Not done: paying in colones (the doc allows `currency: CRC`), which would change the checkout. The doc's test account
+has $100 credit and 5,000 points once signed up in the PCR app. Checked: typecheck, lint, tests for both brands (the
+old `brands.test` failure on PCR only).

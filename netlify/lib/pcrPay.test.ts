@@ -46,6 +46,14 @@ describe("PCR's fresh payment link", () => {
     expect(pickMessage({}, 'es')).toBeUndefined()
   })
 
+  it('reads the message from `error` as the doc gives it, never a bare code', () => {
+    expect(pickMessage({ error: 'Se está procesando un cobro con tarjeta. Revisá en unos minutos.', errorCode: 'payment_in_progress' }, 'es')).toBe(
+      'Se está procesando un cobro con tarjeta. Revisá en unos minutos.',
+    )
+    expect(pickMessage({ error: { es: 'Pedido vencido.', en: 'Order expired.' }, errorCode: 'order_expired' }, 'en')).toBe('Order expired.')
+    expect(pickMessage({ error: 'already_paid' }, 'es')).toBeUndefined()
+  })
+
   it('takes requests only from this site, signed in, for PCR, with an order number', async () => {
     const ok = () => Response.json({ paymentUrl: 'https://catalog.peptidescostarica.net/pay-card?order=APP-1&token=t' })
     expect((await handlePayLinkRequest(post({ orderNumber: 'APP-ABC123', lang: 'en' }), 'pcr', pcr(ok).fetchFn)).status).toBe(200)

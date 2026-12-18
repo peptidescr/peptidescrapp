@@ -859,6 +859,8 @@
     "earnCreditAny": "{{credit}} credit for each lab you refer, once their first order is delivered",
     "offTitle": "Rewards are paused",
     "offBody": "{{store}} has switched rewards off for now. Check back later.",
+    "offBalance_one": "Your balance is kept: {{points}} point, worth {{value}}, and {{credit}} in store credit.",
+    "offBalance_other": "Your balance is kept: {{points}} points, worth {{value}}, and {{credit}} in store credit.",
     "notSetUpTitle": "Rewards are coming soon",
     "notSetUpBody": "{{store}} hasn’t set up rewards yet. Check back soon.",
     "expiredTitle": "Sign in again",
@@ -1141,6 +1143,7 @@
     "create": "Create an account",
     "problem": {
       "wrong": "That email and password don’t match. Check them and try again.",
+      "noPasswordYet": "If you’ve only signed in on the website with a code sent by email, you don’t have a password yet: create one with “Forgot password?”.",
       "unconfirmed": "Confirm your email first: open the link {{store}} emailed you, then sign in.",
       "captcha": "The security check didn’t go through. Wait for it to finish, then try again.",
       "busy": "Too many tries. Wait a minute, then try again.",
@@ -1168,6 +1171,7 @@
       "email": "Enter a valid email address.",
       "password_one": "Use at least {{count}} character.",
       "password_other": "Use at least {{count}} characters.",
+      "passwordLong": "Use {{count}} characters or fewer.",
       "confirm": "The two passwords don’t match.",
       "ack": "Confirm your age and research use to continue."
     },

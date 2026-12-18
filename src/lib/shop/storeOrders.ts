@@ -19,10 +19,12 @@
  * account automatically, so this list includes them, and website orders too.
  *
  * But row-level security lets a store admin's account read every order: on 18 December 2026 a PCR admin signed in
- * to the app saw other customers' orders. So on PCR the app also asks only for the rows whose `customer_user_id`
- * is the signed-in account's user id (the column exists on PCR's table, checked by name with the public key that
- * day; that it holds the Supabase user id is read from its name). UPD's column isn't known yet, so UPD still
- * relies on row-level security alone.
+ * to the app saw other customers' orders. So on PCR the app also asks only for the account's own rows, by PCR's rule
+ * (its developer's app doc, 18 December: an order is the customer's when it's "a confirmed account with the same
+ * email as the order"): `customer_user_id` is the signed-in user id, or `customer_email` is the account's email.
+ * Both columns exist on PCR's table (checked by name with the public key that day); that `customer_user_id` holds
+ * the Supabase user id is read from its name. UPD's columns aren't known yet, so UPD still relies on row-level
+ * security alone.
  *
  * When the list can't be read (signed out, or the store refuses the query), the Orders view shows the orders placed
  * in the app on this phone instead (checkout.ts, loadOrderHistory).
@@ -142,14 +144,27 @@ export function readOrderRow(row: unknown): StoreOrder | null {
   }
 }
 
-/** PCR's column holding the user id of the account an order belongs to. */
-const PCR_OWNER_COLUMN = 'customer_user_id'
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The signed-in account's Supabase user id; null when it can't be had. */
-async function signedInUserId(client: SupabaseClient): Promise<string | null> {
+/**
+ * PCR's filter for the account's own orders (PostgREST `or`): its user id, or its email. The email is quoted, as
+ * PostgREST asks for values with dots; one with a quote or backslash in it is left out and the user id alone
+ * decides. Null when the user id isn't a user id: then nothing is read.
+ */
+export function pcrOwnerFilter(userId: string, email: string | undefined): string | null {
+  if (!USER_ID.test(userId)) return null
+  const byId = `customer_user_id.eq.${userId}`
+  const address = email?.trim().toLowerCase()
+  if (!address || /["\\]/.test(address)) return byId
+  return `${byId},customer_email.eq."${address}"`
+}
+
+/** The signed-in account's Supabase user id and email; null when there's no session. */
+async function signedInAccount(client: SupabaseClient): Promise<{ id: string; email?: string } | null> {
   try {
     const { data } = await client.auth.getSession()
-    return data.session?.user.id ?? null
+    const user = data.session?.user
+    return user ? { id: user.id, ...(user.email ? { email: user.email } : {}) } : null
   } catch {
     return null
   }
@@ -160,12 +175,16 @@ export async function fetchStoreOrders(): Promise<StoreOrder[] | null> {
   const client = await storeClient()
   if (!client) return null
   // Only the signed-in account's own orders, even for an admin whose row-level security shows every order.
-  const userId = BRAND.id === 'pcr' ? await signedInUserId(client) : null
-  if (BRAND.id === 'pcr' && !userId) return null
+  let owner: string | null = null
+  if (BRAND.id === 'pcr') {
+    const account = await signedInAccount(client)
+    owner = account ? pcrOwnerFilter(account.id, account.email) : null
+    if (!owner) return null
+  }
   for (const columns of BRAND.id === 'pcr' ? [PCR_COLUMNS] : UPD_QUERIES) {
     try {
       let query = client.from('orders').select(columns)
-      if (userId) query = query.eq(PCR_OWNER_COLUMN, userId)
+      if (owner) query = query.or(owner)
       const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_ORDERS)
       if (!error && Array.isArray(data)) return data.map(readOrderRow).filter((o): o is StoreOrder => o !== null)
     } catch {

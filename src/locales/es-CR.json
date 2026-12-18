@@ -859,6 +859,8 @@
     "earnCreditAny": "{{credit}} de crédito por cada laboratorio que referís, cuando su primer pedido se entregue",
     "offTitle": "Los premios están en pausa",
     "offBody": "{{store}} desactivó los premios por ahora. Volvé a revisar más tarde.",
+    "offBalance_one": "Tu saldo se mantiene: {{points}} punto, que vale {{value}}, y {{credit}} de crédito en la tienda.",
+    "offBalance_other": "Tu saldo se mantiene: {{points}} puntos, que valen {{value}}, y {{credit}} de crédito en la tienda.",
     "notSetUpTitle": "Los premios vienen pronto",
     "notSetUpBody": "{{store}} todavía no configuró los premios. Volvé a revisar pronto.",
     "expiredTitle": "Volvé a entrar",
@@ -1141,6 +1143,7 @@
     "create": "Crear una cuenta",
     "problem": {
       "wrong": "Ese correo y esa contraseña no coinciden. Revisalos y probá de nuevo.",
+      "noPasswordYet": "Si en el sitio web solo entrabas con un código que te llega por correo, todavía no tenés contraseña: creá una con «¿Olvidaste la contraseña?».",
       "unconfirmed": "Primero confirmá tu correo: abrí el enlace que te mandó {{store}} y después entrá.",
       "captcha": "La verificación de seguridad no pasó. Esperá a que termine y probá de nuevo.",
       "busy": "Demasiados intentos. Esperá un minuto y probá de nuevo.",
@@ -1168,6 +1171,7 @@
       "email": "Escribí un correo válido.",
       "password_one": "Usá al menos {{count}} carácter.",
       "password_other": "Usá al menos {{count}} caracteres.",
+      "passwordLong": "Usá {{count}} caracteres o menos.",
       "confirm": "Las dos contraseñas no coinciden.",
       "ack": "Confirmá tu edad y el uso en investigación para seguir."
     },

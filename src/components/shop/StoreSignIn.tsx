@@ -8,11 +8,15 @@ import { buttonVariants } from '@/components/ui/button-variants'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../EmptyState'
+import { formatPrice } from '../../lib/shop/catalogue'
+import type { Locale } from '../../lib/units'
 import { TurnstileWidget } from './Turnstile'
 import { AccountSyncSwitch } from './AccountSyncSwitch'
 import { GoogleMark } from './GoogleMark'
 import {
+  formProblemKey,
   IN_APP_ACCOUNT_FORMS,
+  MAX_PASSWORD,
   MIN_PASSWORD,
   recoverStorePassword,
   registerStoreAccount,
@@ -141,7 +145,13 @@ function SignInForm({ onDone, onMode }: { onDone: () => void; onMode: (mode: Acc
       </label>
       <AccountSyncSwitch />
       {captcha && <TurnstileWidget action="login" onToken={setToken} resetKey={resetKey} />}
-      {problem && <Problem>{t(`signIn.problem.${problem}`, { store: BRAND.store.name })}</Problem>}
+      {problem && (
+        <Problem>
+          {t(`signIn.problem.${problem}`, { store: BRAND.store.name })}
+          {/* Peptides CR: customers who only used the website's emailed code have no password yet (its developer, 18 December 2026). */}
+          {problem === 'wrong' && BRAND.id === 'pcr' && ` ${t('signIn.problem.noPasswordYet')}`}
+        </Problem>
+      )}
       <Button type="submit" fullWidth disabled={!canSend}>
         {sending && <Loader2 className="animate-spin" />}
         {sending ? t('signIn.sending') : t('signIn.submit')}
@@ -256,14 +266,18 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
     setInput((i) => ({ ...i, [key]: value }))
     setProblem(null)
   }
-  const error = (field: SignUpField) => (bad === field ? t(`signIn.signUpErrors.${field}`, { count: MIN_PASSWORD }) : undefined)
+  const error = (field: SignUpField) => {
+    // A password that's too long is shown on the password field.
+    if (field === 'password' && bad === 'passwordLong') return t('signIn.signUpErrors.passwordLong', { count: MAX_PASSWORD })
+    return bad === field ? t(`signIn.signUpErrors.${field}`, { count: MIN_PASSWORD }) : undefined
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setShowErrors(true)
     const first = signUpProblem(input)
     if (first) {
-      document.getElementById(`signup-${first}`)?.focus()
+      document.getElementById(`signup-${first === 'passwordLong' ? 'password' : first}`)?.focus()
       return
     }
     if (!token || sending) return
@@ -277,7 +291,8 @@ function SignUpForm({ onBack }: { onBack: () => void }) {
       setSent(result.message ?? t('signIn.signUpSent'))
       return
     }
-    setProblem(result.offline ? t('signIn.problem.offline') : (result.message ?? t('signIn.signUpFailed', { store: BRAND.store.name })))
+    const key = formProblemKey(result)
+    setProblem(key ? t(key) : (result.message ?? t('signIn.signUpFailed', { store: BRAND.store.name })))
   }
 
   if (sent) return <Sent message={sent} onBack={onBack} />
@@ -366,7 +381,8 @@ function RecoverForm({ onBack }: { onBack: () => void }) {
       setSent(t('signIn.recoverSent'))
       return
     }
-    setProblem(result.offline ? t('signIn.problem.offline') : (result.message ?? t('signIn.recoverFailed')))
+    const key = formProblemKey(result)
+    setProblem(key ? t(key) : (result.message ?? t('signIn.recoverFailed')))
   }
 
   if (sent) return <Sent message={sent} onBack={onBack} />
@@ -420,12 +436,21 @@ export function SignInButtons({ className = 'flex flex-col items-center gap-2' }
  * sign in).
  */
 export function StoreSignedOut() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const customer = useStoreCustomer()
   const rewards = useStoreRewards()
   const [open, setOpen] = useState(false)
   if (rewards.account && !rewards.account.enabled) {
-    return <EmptyState title={t('rewards.offTitle')} body={t('rewards.offBody', { store: BRAND.store.name })} />
+    // Rewards switched off: no earning or spending, but the balance is still shown (Peptides CR's doc, 18 December 2026).
+    const { points, pointsValueUsd, creditUsd } = rewards.account
+    const locale = i18n.language as Locale
+    const balance = t('rewards.offBalance', {
+      count: points,
+      points: points.toLocaleString(locale),
+      value: formatPrice({ currency: 'USD', amount: pointsValueUsd }, locale),
+      credit: formatPrice({ currency: 'USD', amount: creditUsd }, locale),
+    })
+    return <EmptyState title={t('rewards.offTitle')} body={`${t('rewards.offBody', { store: BRAND.store.name })} ${balance}`} />
   }
   if (customer) {
     if (rewards.status === 'not-set-up') {
