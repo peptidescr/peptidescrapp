@@ -3466,3 +3466,21 @@ browser.
 - PCR gave a test code (5%, until 25 December; not written here). Quotes don't use it up, but staging uses PCR's live
   database: an order placed with it is a real order.
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only), both builds.
+
+## The promo code checked while typing, and why a code wasn't used (21 December 2026, on `staging`)
+
+Approved by the user: a wrong code shows the store's message under the code box while typing, not only at Place
+order; and when PCR's deal beats the code (PCR's rule, "the bigger saving wins, never both"), a line under the box
+says so. The user kept PCR's rule rather than asking PCR to stack the two.
+- **A wrong code:** PCR's 400 body for a bad code wasn't shown, so the app doesn't read it for a code. Instead, when a
+  quote with a code is refused with a 400, `/api/orders/quote` asks again without the code; if that one is priced, the
+  code was the problem: it answers `{ ok: true, totals, promo: { status: 'refused', message } }` (the totals without
+  the code, the store's message when it sent one, else "{{store}} didn't accept this code…"). Both stores (UPD's 400
+  has field messages). A 429, another 4xx, or a second refusal says nothing about the code. With a refused code, Place
+  order goes back to the code box instead of sending.
+- **The deal won:** PCR's quote with a code, `promoApplied` false and `dealOffer` set: `promo: { status:
+  'deal-better', deal }`, shown as "Your code isn't used on this order: “Deal of the Week” saves you more." It doesn't
+  stop the order.
+- The hint under the box now says the store checks the code and shows its saving in the total.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser.

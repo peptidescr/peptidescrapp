@@ -204,20 +204,20 @@ describe('placePcrOrder', () => {
     // A redeem refusal at the order step is still passed on at once, without quoting again.
     const redeem: Reply = () => Response.json({ error: 'redeem_changed', message: 'Tu saldo cambió.' }, { status: 409 })
     const redeemNet = pcr(quote, redeem)
-    expect(await placePcrOrder(redeemNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed' })
+    expect(await placePcrOrder(redeemNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed', status: 409 })
     expect(redeemNet.orders()).toHaveLength(2)
     // The same with the code in `errorCode` and a sentence in `error`, as PCR now answers.
     const redeemSentence: Reply = () => Response.json({ error: 'Tu saldo cambió.', errorCode: 'redeem_changed' }, { status: 409 })
     const sentenceNet = pcr(quote, redeemSentence)
-    expect(await placePcrOrder(sentenceNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed' })
+    expect(await placePcrOrder(sentenceNet.fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Tu saldo cambió.', reason: 'pcr-order-409-redeem_changed', status: 409 })
     expect(sentenceNet.orders()).toHaveLength(2)
   })
 
   it("passes PCR's refusals on with its message, and a refused token as a sign-in problem", async () => {
     const refused: Reply = () => Response.json({ error: 'redeem_refused', message: 'No tenés suficientes puntos.' }, { status: 409 })
-    expect(await placePcrOrder(pcr(refused).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'No tenés suficientes puntos.', reason: 'pcr-quote-409-redeem_refused' })
+    expect(await placePcrOrder(pcr(refused).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'No tenés suficientes puntos.', reason: 'pcr-quote-409-redeem_refused', status: 409 })
     const fields: Reply = () => Response.json({ error: 'bad_request', fields: { items: 'Producto desconocido.' } }, { status: 400 })
-    expect(await placePcrOrder(pcr(fields).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Producto desconocido.', field: 'items', reason: 'pcr-quote-400-bad_request (sent [GLPTZ 10 mgx2, BAC Water 3 mlx1])' })
+    expect(await placePcrOrder(pcr(fields).fetchFn, request(), TOKEN)).toEqual({ kind: 'refused', message: 'Producto desconocido.', field: 'items', reason: 'pcr-quote-400-bad_request (sent [GLPTZ 10 mgx2, BAC Water 3 mlx1])', status: 400 })
     // Refused at the real order (the quote passed): says so, with PCR's names as sent.
     const named: Reply = () => Response.json({ ...QUOTE, pricing: { ...QUOTE.pricing, items: [{ product: 'GLPTZ 10mg', qty: 2, price: 155 }] } })
     const atOrder = await placePcrOrder(pcr(named, named, fields).fetchFn, request(), TOKEN)
@@ -457,5 +457,53 @@ describe("PCR's card fee (21 December 2026)", () => {
     expect(result.kind === 'placed' && result.totals).toMatchObject({ total: 198, cardFee: 18 })
     const order = net.orders()[1]!.body!.order as Record<string, unknown>
     expect(order.total_usd).toBe(180)
+  })
+})
+
+describe('what PCR said about the promo code, for the line under the code box (21 December 2026)', () => {
+  const SITE = 'https://app.example.com'
+  const post = (body: unknown) =>
+    new Request(`${SITE}/api/orders/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: SITE, Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(body),
+    })
+  // PCR's developer: "A bad code gives a 400." Its body wasn't shown; this one is shaped like its other refusals.
+  const badCode: Reply = () => Response.json({ error: 'Código promocional inválido.', errorCode: 'promo_invalid' }, { status: 400 })
+  const dealQuote: Reply = () => Response.json(DEAL_QUOTE)
+  const code = (body: Record<string, unknown> | undefined) => (body?.order as Record<string, unknown>).promo_code
+
+  it("asks again without a code PCR refused, and answers with that total and PCR's message", async () => {
+    const net = pcr(badCode, dealQuote)
+    const res = await handleQuoteRequest(post(input({ promoCode: 'NOPE10' })), 'pcr', {}, 'production', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, totals: { total: 180 }, promo: { status: 'refused', message: 'Código promocional inválido.' } })
+    expect(net.orders().map((o) => code(o.body))).toEqual(['NOPE10', undefined])
+    expect(net.orders().every((o) => o.body!.dryRun === true)).toBe(true)
+  })
+
+  it("doesn't blame the code for other refusals", async () => {
+    // A 400 without a code: one ask, refused as before.
+    const noCode = pcr(badCode)
+    expect((await handleQuoteRequest(post(input()), 'pcr', {}, 'production', noCode.fetchFn)).status).toBe(422)
+    expect(noCode.orders()).toHaveLength(1)
+    // Too many tries (429) is no verdict on the code.
+    const busy = pcr(() => Response.json({ error: 'rate_limited' }, { status: 429 }))
+    expect((await handleQuoteRequest(post(input({ promoCode: 'NOPE10' })), 'pcr', {}, 'production', busy.fetchFn)).status).toBe(422)
+    expect(busy.orders()).toHaveLength(1)
+    // Still refused without the code: something else is wrong, so no word about the code.
+    const both = pcr(badCode, badCode)
+    const res = await handleQuoteRequest(post(input({ promoCode: 'NOPE10' })), 'pcr', {}, 'production', both.fetchFn)
+    expect(res.status).toBe(422)
+    expect(await res.json()).not.toHaveProperty('promo')
+  })
+
+  it('says when the deal saved more than the code, and nothing when the code won', async () => {
+    const dealWon = await quotePcrOrder(pcr(dealQuote).fetchFn, request({ promoCode: 'SAVE10' }), TOKEN)
+    expect(dealWon).toMatchObject({ kind: 'quoted', promo: { status: 'deal-better' } })
+    const codeWon: Reply = () => Response.json({ ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, promoApplied: true } })
+    expect(await quotePcrOrder(pcr(codeWon).fetchFn, request({ promoCode: 'SAVE10' }), TOKEN)).not.toHaveProperty('promo')
+    // No code typed: nothing to say about one.
+    expect(await quotePcrOrder(pcr(dealQuote).fetchFn, request(), TOKEN)).not.toHaveProperty('promo')
   })
 })

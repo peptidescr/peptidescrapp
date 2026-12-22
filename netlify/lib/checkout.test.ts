@@ -616,7 +616,7 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
 
   it('takes no quote from a reply not marked dryRun, and passes refusals on', () => {
     expect(readUpdQuote(201, { data: { order: { orderNumber: 'USP-1', grandTotal: 10 } } })).toEqual({ kind: 'refused', reason: 'upd-quote-not-dry-run' })
-    expect(readUpdQuote(400, { error: 'bad_request', fields: { promoCode: 'That promo code is not valid.' } })).toEqual({ kind: 'refused', message: 'That promo code is not valid.' })
+    expect(readUpdQuote(400, { error: 'bad_request', fields: { promoCode: 'That promo code is not valid.' } })).toEqual({ kind: 'refused', message: 'That promo code is not valid.', status: 400 })
     expect(readUpdQuote(401, { error: 'Sign in again.' })).toEqual({ kind: 'unauthorized' })
     expect(readUpdQuote(200, quote({}, { totalUsd: undefined }))).toEqual({ kind: 'refused', reason: 'upd-quote-no-total' })
   })
@@ -635,6 +635,25 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
     expect(net.calls).toHaveLength(1)
     expect(net.calls[0]!.headers?.Authorization).toBe('Bearer aaa.bbb.ccc')
     expect(JSON.parse(net.calls[0]!.body!)).toMatchObject({ dryRun: true, channel: 'app', promoCode: 'SAVE5', items: [{ slug: 'bpc-157-5mg', quantity: 2 }] })
+  })
+
+  it("asks again without a code UPD refused (400), and answers with that total and UPD's message", async () => {
+    const SITE = 'https://app.example.com'
+    const net = routes({
+      'https://www.usapeptidedepot.com/api/orders': (init) =>
+        JSON.parse(String(init?.body)).promoCode
+          ? Response.json({ error: 'bad_request', fields: { promoCode: 'That promo code is not valid.' } }, { status: 400 })
+          : Response.json(quote()),
+    })
+    const req = new Request(`${SITE}/api/orders/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: SITE, Authorization: 'Bearer aaa.bbb.ccc' },
+      body: JSON.stringify(updInput({ promoCode: 'NOPE5' })),
+    })
+    const res = await handleQuoteRequest(req, 'upd', UPD_ENV, 'staging', net.fetchFn)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, totals: { total: 248.5 }, promo: { status: 'refused', message: 'That promo code is not valid.' } })
+    expect(net.calls.map((c) => JSON.parse(c.body!).promoCode)).toEqual(['NOPE5', undefined])
   })
 
   it('places the real order without dryRun', () => {

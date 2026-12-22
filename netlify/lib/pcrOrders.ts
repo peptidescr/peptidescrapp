@@ -28,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { fetchPcrList, type DealName, type FetchLike, type StoreProduct } from './catalogue.ts'
-import type { CartQuoteRequest, CheckoutRequest, OrderDiscount, OrderTotals, Redeem } from './checkout.ts'
+import type { CartQuoteRequest, CheckoutRequest, OrderDiscount, OrderTotals, PromoAnswer, Redeem } from './checkout.ts'
 import { readRewardsApplied } from './checkout.ts'
 
 export const PCR_API = 'https://catalog.peptidescostarica.net'
@@ -86,8 +86,11 @@ export function newPcrOrderNumber(): string {
 
 export type PcrOrderResult =
   | { kind: 'placed'; orderNumber: string; totals?: OrderTotals; paymentUrl?: string }
-  /** No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. */
-  | { kind: 'refused'; message?: string; field?: string; reason?: string }
+  /**
+   * No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. `status`: PCR's own
+   * 4xx, when it refused (a bad promo code is a 400).
+   */
+  | { kind: 'refused'; message?: string; field?: string; reason?: string; status?: number }
   | { kind: 'unauthorized' }
   /**
    * The order request got no clear answer: it may exist, so the app must not simply retry. `reason`: which way, short
@@ -275,7 +278,7 @@ function readFailure(status: number, json: unknown, step: 'quote' | 'order', ite
             .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
         : ''
     const reason = `pcr-${step}-${status}-${code}${sent}`.slice(0, 600)
-    return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason }
+    return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason, status }
   }
   return undefined
 }
@@ -404,8 +407,8 @@ export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undef
     if (p.promoApplied === true) {
       // The customer's code won over any deal.
       discounts.push({ kind: 'promo', amount: cents(promo), ...(promoCode ? { name: promoCode } : {}) })
-    } else if (typeof p.dealOffer === 'string' && p.dealOffer.trim() !== '') {
-      const name = lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)
+    } else if (dealApplied(p)) {
+      const name = dealLabel(deal, lang)
       discounts.push({ kind: 'deal', amount: cents(promo), ...(name ? { name } : {}) })
     } else {
       discounts.push({ kind: 'other', amount: cents(promo) })
@@ -438,12 +441,36 @@ function pcrCardFee(value: unknown, beforeFee: number): { feeUsd: number; totalU
   return { feeUsd: cents(feeUsd), totalUsd }
 }
 
-/** The totals PCR would charge for this order, from a quote (nothing is saved), for the app to show before placing it. */
-export async function quotePcrOrder(fetchFn: FetchLike, request: CheckoutRequest | CartQuoteRequest, token: string): Promise<{ kind: 'quoted'; totals: OrderTotals } | PcrOrderResult> {
+/** Whether PCR's deal made the `promoDiscount` (`dealOffer`, "spend" on 17 December 2026) rather than a code. */
+function dealApplied(pricing: Record<string, unknown>): boolean {
+  return pricing.promoApplied !== true && typeof pricing.dealOffer === 'string' && pricing.dealOffer.trim() !== ''
+}
+
+/** The deal's name in the order's language, from PCR's product list. */
+function dealLabel(deal: DealName | undefined, lang: 'es' | 'en'): string | undefined {
+  return lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)
+}
+
+/**
+ * The totals PCR would charge for this order, from a quote (nothing is saved), for the app to show before placing it.
+ * `promo`: the customer's code wasn't used because the deal saved more (PCR's rule, 21 December 2026: "the bigger
+ * saving wins, never both"), so the app can say so under the code.
+ */
+export async function quotePcrOrder(
+  fetchFn: FetchLike,
+  request: CheckoutRequest | CartQuoteRequest,
+  token: string,
+): Promise<{ kind: 'quoted'; totals: OrderTotals; promo?: PromoAnswer } | PcrOrderResult> {
   const quoted = await quoteForOrder(fetchFn, request, token)
   if ('kind' in quoted) return quoted
   const totals = pcrTotals(quoted.quote, quoted.deal, request.language, undefined, request.promoCode)
-  return totals ? { kind: 'quoted', totals } : { kind: 'refused', reason: 'pcr-quote-no-total' }
+  if (!totals) return { kind: 'refused', reason: 'pcr-quote-no-total' }
+  const p = isRecord(quoted.quote.pricing) ? quoted.quote.pricing : {}
+  if (request.promoCode && dealApplied(p) && money(p.promoDiscount)) {
+    const deal = dealLabel(quoted.deal, request.language)
+    return { kind: 'quoted', totals, promo: { status: 'deal-better', ...(deal ? { deal } : {}) } }
+  }
+  return { kind: 'quoted', totals }
 }
 
 /**

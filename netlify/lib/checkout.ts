@@ -556,9 +556,12 @@ export function readStoreAnswer(status: number, body: unknown): StoreAnswer {
 // ---------------------------------------------------------------------------
 
 export type UpdQuote =
-  | { kind: 'quoted'; totals: OrderTotals }
-  /** No quote: UPD's message (400 with field messages, e.g. a promo code it doesn't take), or why, for the log. */
-  | { kind: 'refused'; message?: string; field?: string; reason?: string }
+  | { kind: 'quoted'; totals: OrderTotals; promo?: PromoAnswer }
+  /**
+   * No quote: UPD's message (400 with field messages, e.g. a promo code it doesn't take), or why, for the log.
+   * `status`: UPD's own 4xx, when it refused.
+   */
+  | { kind: 'refused'; message?: string; field?: string; reason?: string; status?: number }
   | { kind: 'unauthorized' }
 
 const UPD_QUOTE_TIMEOUT_MS = 8_000
@@ -588,7 +591,7 @@ function dealName(value: unknown): string | undefined {
 export function readUpdQuote(status: number, body: unknown): UpdQuote {
   if (status === 401) return { kind: 'unauthorized' }
   const b = isRecord(body) ? (isRecord(body.data) ? body.data : body) : {}
-  if (status >= 400 && status < 500) return { kind: 'refused', message: updRefusal(b) }
+  if (status >= 400 && status < 500) return { kind: 'refused', message: updRefusal(b), status }
   const charged = money(b.totalUsd)
   if (status < 200 || status >= 300) return { kind: 'refused', reason: `upd-quote-${status}` }
   if (b.dryRun !== true) return { kind: 'refused', reason: 'upd-quote-not-dry-run' }
@@ -877,8 +880,15 @@ async function readOrderRequest<T = CheckoutRequest>(
   return { settings, parsed, token }
 }
 
+/**
+ * What became of the customer's promo code, for the line under the code box: the store refused it (with its message,
+ * when it sent one; the total is then the order without the code), or the store's deal saved more and the code wasn't
+ * used (Peptides CR: "the bigger saving wins, never both"), with the deal's name.
+ */
+export type PromoAnswer = { status: 'refused'; message?: string } | { status: 'deal-better'; deal?: string }
+
 export type QuoteResponseBody =
-  | { ok: true; totals: OrderTotals }
+  | { ok: true; totals: OrderTotals; promo?: PromoAnswer }
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
 /**
@@ -902,13 +912,27 @@ export async function handleQuoteRequest(
   if (read instanceof Response) return read
   const { request } = read.parsed
   const { token } = read
-  const result =
+  const quote = async (asked: CheckoutRequest | CartQuoteRequest) =>
     brand === 'pcr'
-      ? await quotePcrOrder(fetchFn, request, token)
-      : 'cart' in request
+      ? await quotePcrOrder(fetchFn, asked, token)
+      : 'cart' in asked
         ? ({ kind: 'refused', field: 'cart' } as UpdQuote)
-        : await quoteUpdOrder(fetchFn, request, token)
-  if (result.kind === 'quoted') return send({ ok: true, totals: result.totals }, 200)
+        : await quoteUpdOrder(fetchFn, asked, token)
+  let result = await quote(request)
+  let promo = result.kind === 'quoted' ? result.promo : undefined
+  // Refused with a 400 and a promo code (PCR: "A bad code gives a 400"): asked again without the code. When that one
+  // is priced, the code was the problem: the customer sees the store's message under the code, and the total
+  // without it. Nothing is saved either way.
+  if (result.kind === 'refused' && result.status === 400 && request.promoCode) {
+    const withoutCode = { ...request }
+    delete withoutCode.promoCode
+    const again = await quote(withoutCode)
+    if (again.kind === 'quoted') {
+      promo = { status: 'refused', ...(result.message ? { message: result.message } : {}) }
+      result = again
+    }
+  }
+  if (result.kind === 'quoted') return send({ ok: true, totals: result.totals, ...(promo ? { promo } : {}) }, 200)
   if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
   if (result.kind === 'refused') {
     if (result.field === 'items' && !result.message) return send({ ok: false, error: 'invalid', field: 'items' }, 400)
