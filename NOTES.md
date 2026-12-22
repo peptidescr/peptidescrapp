@@ -3451,3 +3451,18 @@ picked them. Card fee (10% now) isn't in totalUsd, it's added on the card page."
 - **The card fee** is not shown: the user chose to ask PCR to send it in the quote rather than hard-code 10%.
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
 browser.
+
+**21 December 2026, PCR's developer answered:**
+- "the quote now has cardFee: { pct, feeUsd, feeCrc, totalUsd, totalCrc, applies }. applies is true when payment_method
+  is card. Card is charged in USD, so cardFee.totalUsd is the exact one." The checkout, the placed order and its result
+  now show a "Card fee" line and `cardFee.totalUsd` as the total when it applies and adds up (`pcrCardFee` in
+  `netlify/lib/pcrOrders.ts`). The order still sends PCR `pricing.totalUsd` (without the fee), as before. Read at the
+  quote's top level, or in `pricing` (where it sits wasn't said).
+- "yes order.promo_code is right. If the code wins you get pricing.promoApplied: true and the saving in
+  pricing.promoDiscount. With a deal running too, the bigger saving wins, never both. If the deal wins, promoApplied is
+  false and promoDiscount shows the deal's saving. A bad code gives a 400." So `promoApplied: true` is always the
+  code's line (named by the code), otherwise the deal's. A bad code: the quote has no total (the estimate stays), and
+  Place order shows PCR's message; nothing is placed.
+- PCR gave a test code (5%, until 25 December; not written here). Quotes don't use it up, but staging uses PCR's live
+  database: an order placed with it is a real order.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only), both builds.

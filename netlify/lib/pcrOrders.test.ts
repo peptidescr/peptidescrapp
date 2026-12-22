@@ -413,10 +413,49 @@ describe('the cart quote and the promo code (18 December 2026)', () => {
     expect((body.order as Record<string, unknown>).promo_code).toBe('SAVE10')
     const promoQuote = { ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, dealOffer: null, promoApplied: true } }
     expect(pcrTotals(promoQuote, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'promo', amount: 20, name: 'SAVE10' }])
-    // The deal and a code together come as one amount: a plain discount.
-    const both = { ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, promoApplied: true } }
-    expect(pcrTotals(both, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'other', amount: 20 }])
+    // A deal running too: the bigger saving wins, never both. The code won (promoApplied), or the deal did.
+    const codeWon = { ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, promoApplied: true } }
+    expect(pcrTotals(codeWon, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'promo', amount: 20, name: 'SAVE10' }])
+    expect(pcrTotals(DEAL_QUOTE, DEAL, 'es', undefined, 'SAVE10')?.discounts).toEqual([{ kind: 'deal', amount: 20, name: 'Oferta de la semana' }])
     // Without a code, the deal is the deal.
     expect(pcrTotals(DEAL_QUOTE, DEAL, 'en')?.discounts).toEqual([{ kind: 'deal', amount: 20, name: 'Deal of the Week' }])
+  })
+})
+
+describe("PCR's card fee (21 December 2026)", () => {
+  // PCR's developer: "the quote now has cardFee: { pct, feeUsd, feeCrc, totalUsd, totalCrc, applies }. applies is true
+  // when payment_method is card. Card is charged in USD, so cardFee.totalUsd is the exact one."
+  const CARD_FEE = { pct: 10, feeUsd: 18, feeCrc: 7962.5, totalUsd: 198, totalCrc: 87587.5, applies: true }
+
+  it('shows the fee as its own line, and the card total as the total', () => {
+    expect(pcrTotals({ ...DEAL_QUOTE, cardFee: CARD_FEE }, DEAL, 'en')).toEqual({
+      currency: 'USD',
+      total: 198,
+      shipping: 0,
+      cardFee: 18,
+      goods: 200,
+      discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }],
+    })
+    // The same, if PCR puts it in `pricing`.
+    expect(pcrTotals({ ...DEAL_QUOTE, pricing: { ...DEAL_QUOTE.pricing, cardFee: CARD_FEE } }, DEAL, 'en')?.total).toBe(198)
+  })
+
+  it("leaves it out when it doesn't apply, or doesn't agree with the total", () => {
+    expect(pcrTotals({ ...DEAL_QUOTE, cardFee: { ...CARD_FEE, applies: false } }, DEAL, 'en')).toMatchObject({ total: 180 })
+    expect(pcrTotals({ ...DEAL_QUOTE, cardFee: { ...CARD_FEE, applies: false } }, DEAL, 'en')?.cardFee).toBeUndefined()
+    const stale = pcrTotals({ ...DEAL_QUOTE, cardFee: CARD_FEE }, DEAL, 'en', 170)
+    expect(stale?.total).toBe(170)
+    expect(stale?.cardFee).toBeUndefined()
+  })
+
+  it("is on the placed card order too, and never in the total sent to PCR", async () => {
+    const net = pcr(
+      () => Response.json({ ...DEAL_QUOTE, cardFee: CARD_FEE }),
+      placed({ paymentToken: 'pay-tok-123', totalUsd: 180, rewards: undefined }),
+    )
+    const result = await placePcrOrder(net.fetchFn, request(), TOKEN)
+    expect(result.kind === 'placed' && result.totals).toMatchObject({ total: 198, cardFee: 18 })
+    const order = net.orders()[1]!.body!.order as Record<string, unknown>
+    expect(order.total_usd).toBe(180)
   })
 })

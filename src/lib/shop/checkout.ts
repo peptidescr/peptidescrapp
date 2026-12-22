@@ -110,7 +110,7 @@ export interface RewardsApplied {
 
 /** A discount the store took off the products: its deal (by name when known), the volume discount, or another. */
 export interface OrderDiscount {
-  /** 'promo': the customer's promo code (UPD), named by the code. */
+  /** 'promo': the customer's promo code, named by the code. */
   kind: 'deal' | 'volume' | 'promo' | 'other'
   amount: number
   name?: string
@@ -125,7 +125,7 @@ export interface OrderTotals {
   /** What else came off: points and credit (named in `rewards`). */
   discount?: number
   shipping?: number
-  /** UPD's card fee, when its admin sets one. */
+  /** The card fee, when paying by card (UPD's when its admin sets one; PCR's). */
   cardFee?: number
   total: number
   rewards?: RewardsApplied

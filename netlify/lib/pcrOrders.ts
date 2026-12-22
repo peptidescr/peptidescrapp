@@ -369,19 +369,25 @@ const cents = (n: number) => Math.round(n * 100) / 100
  * then points and credit (`pricing.totalUsd` less `totalUsd`) and the total. `total` replaces the quote's when the
  * order's own reply gives one. Lines that don't add up to the total are left out rather than shown wrong.
  *
- * A promo code (`promoCode`, sent since 18 December 2026): read as `promoDiscount` with `promoApplied: true` (an
- * inference from the field names; PCR hasn't said). With the deal as well, the one amount can't be split, so it's
- * shown as a plain discount.
+ * A promo code (`order.promo_code`, PCR's developer, 21 December 2026): "If the code wins you get
+ * pricing.promoApplied: true and the saving in pricing.promoDiscount. With a deal running too, the bigger saving wins,
+ * never both. If the deal wins, promoApplied is false and promoDiscount shows the deal's saving."
+ *
+ * The card fee isn't in `totalUsd` (PCR adds it on its card page). Since 21 December 2026 the quote has `cardFee: {
+ * pct, feeUsd, feeCrc, totalUsd, totalCrc, applies }`, `applies` when paying by card, and "card is charged in USD, so
+ * cardFee.totalUsd is the exact one": then it's the total shown, with the fee as its own line.
  */
 export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undefined, lang: 'es' | 'en', total?: number, promoCode?: string): OrderTotals | undefined {
-  const charged = total ?? money(quote.totalUsd)
-  if (charged === undefined) return undefined
+  const beforeFee = total ?? money(quote.totalUsd)
+  if (beforeFee === undefined) return undefined
   const p = isRecord(quote.pricing) ? quote.pricing : {}
-  const totals: OrderTotals = { currency: 'USD', total: charged }
+  const fee = pcrCardFee(quote.cardFee ?? p.cardFee, beforeFee)
+  const charged = fee ? fee.totalUsd : beforeFee
+  const totals: OrderTotals = { currency: 'USD', total: charged, ...(fee ? { cardFee: fee.feeUsd } : {}) }
   const shipping = money(quote.shippingUsd) ?? money(p.shipping)
   if (shipping !== undefined) totals.shipping = shipping
   const beforeRewards = money(p.totalUsd) ?? money(p.total)
-  if (beforeRewards !== undefined && beforeRewards - charged >= 0.01) totals.discount = cents(beforeRewards - charged)
+  if (beforeRewards !== undefined && beforeRewards - beforeFee >= 0.01) totals.discount = cents(beforeRewards - beforeFee)
   const applied = readRewardsApplied(quote.rewards)
   if (applied) totals.rewards = applied
 
@@ -395,25 +401,41 @@ export function pcrTotals(quote: Record<string, unknown>, deal: DealName | undef
   }
   const promo = money(p.promoDiscount)
   if (promo) {
-    const isDeal = typeof p.dealOffer === 'string' && p.dealOffer.trim() !== ''
-    const isPromo = promoCode !== undefined && p.promoApplied === true
-    if (isDeal && !isPromo) {
+    if (p.promoApplied === true) {
+      // The customer's code won over any deal.
+      discounts.push({ kind: 'promo', amount: cents(promo), ...(promoCode ? { name: promoCode } : {}) })
+    } else if (typeof p.dealOffer === 'string' && p.dealOffer.trim() !== '') {
       const name = lang === 'es' ? (deal?.es ?? deal?.en) : (deal?.en ?? deal?.es)
       discounts.push({ kind: 'deal', amount: cents(promo), ...(name ? { name } : {}) })
-    } else if (isPromo && !isDeal) {
-      discounts.push({ kind: 'promo', amount: cents(promo), name: promoCode })
     } else {
       discounts.push({ kind: 'other', amount: cents(promo) })
     }
   }
   const other = money(p.businessSavings)
   if (other) discounts.push({ kind: 'other', amount: cents(other) })
-  const lines = goods - discounts.reduce((sum, d) => sum + d.amount, 0) + (shipping ?? 0) - (totals.discount ?? 0)
+  const lines = goods - discounts.reduce((sum, d) => sum + d.amount, 0) + (shipping ?? 0) - (totals.discount ?? 0) + (totals.cardFee ?? 0)
   if (Math.abs(lines - charged) >= 0.01) {
     console.error(`orders: pcr quote lines don't add up (${cents(lines)} against ${charged}); shown without them`)
     return totals
   }
   return { ...totals, goods, ...(discounts.length ? { discounts } : {}) }
+}
+
+/**
+ * PCR's card fee when it applies (paying by card): the fee and the card's total, kept only when they agree with the
+ * total before the fee (a stale fee, e.g. the quote's against a placed order's different total, isn't shown).
+ * Read at the quote's top level, or in `pricing` (PCR's developer said only "the quote now has cardFee").
+ */
+function pcrCardFee(value: unknown, beforeFee: number): { feeUsd: number; totalUsd: number } | undefined {
+  if (!isRecord(value) || value.applies !== true) return undefined
+  const feeUsd = money(value.feeUsd)
+  const totalUsd = money(value.totalUsd)
+  if (!feeUsd || totalUsd === undefined) return undefined
+  if (Math.abs(beforeFee + feeUsd - totalUsd) >= 0.01) {
+    console.error(`orders: pcr card fee doesn't add up (${beforeFee} + ${feeUsd} against ${totalUsd}); shown without it`)
+    return undefined
+  }
+  return { feeUsd: cents(feeUsd), totalUsd }
 }
 
 /** The totals PCR would charge for this order, from a quote (nothing is saved), for the app to show before placing it. */
@@ -480,8 +502,8 @@ export async function placePcrOrder(fetchFn: FetchLike, request: CheckoutRequest
   const total = money(placed.totalUsd) ?? money(quote.totalUsd)
   const result: PcrOrderResult & { kind: 'placed' } = { kind: 'placed', orderNumber: confirmed }
   const lang = request.language
-  // The quote's lines (the deal by name), with the order's own total and rewards.
-  const totals = pcrTotals({ ...quote, rewards: placed.rewards ?? quote.rewards }, deal, lang, total, request.promoCode)
+  // The quote's lines (the deal by name), with the order's own total, rewards and card fee (when it sends them).
+  const totals = pcrTotals({ ...quote, rewards: placed.rewards ?? quote.rewards, cardFee: placed.cardFee ?? quote.cardFee }, deal, lang, total, request.promoCode)
   if (totals) result.totals = totals
   if (request.paymentMethod === 'card' && typeof placed.paymentToken === 'string' && PAY_TOKEN.test(placed.paymentToken)) {
     result.paymentUrl = payCardUrl(confirmed, placed.paymentToken, lang)
