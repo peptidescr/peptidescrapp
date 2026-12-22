@@ -3390,8 +3390,8 @@ Checked: typecheck, lint, tests for both brands (the old `brands.test` failure o
 
 PCR's developer sent "Peptides CR app sign-up, login, orders and rewards" (a PDF, kept outside the repo): base URL
 `https://catalog.peptidescostarica.net`, browser calls allowed from `app.peptidescostarica.net` and
-`*--peptidescr.netlify.app`, PCR's own Supabase, Turnstile site key `0x4AAAAAAGLueM1Dr_eG936S` (public; it goes in the
-PCR site's `VITE_TURNSTILE_SITE_KEY`). The app already followed it for: sign-up and reset (paths, fields, `lang`,
+`*--peptidescr.netlify.app`, PCR's own Supabase, and a Turnstile site key (never written here: it lives only in the PCR
+site's Netlify `VITE_TURNSTILE_SITE_KEY`). The app already followed it for: sign-up and reset (paths, fields, `lang`,
 Turnstile actions, the generic reply), login with Supabase (plus the captcha token PCR asked for on 28 November),
 rewards (every number from `rules`, unavailable rewards can't be chosen: only free delivery on PCR now), invites
 (`?invite=`, never `?ref=`, sent as `referralCode`), the order body and quote-then-order flow, the pay-card and
