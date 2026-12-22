@@ -1,5 +1,31 @@
-import { describe, expect, it } from 'vitest'
-import { readOrderRow } from './storeOrders'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { BRAND } from '@/brand'
+import { fetchStoreOrders, pcrOwnerFilter, readOrderRow } from './storeOrders'
+
+const USER = '0b6f3c2a-1d4e-4f5a-9b8c-7d6e5f4a3b2c'
+
+// A stand-in for the store's Supabase client: records the query and answers with `rows`.
+const store = vi.hoisted(() => ({
+  userId: null as string | null,
+  email: undefined as string | undefined,
+  rows: [] as unknown[],
+  calls: [] as string[],
+}))
+
+vi.mock('../store/session', () => {
+  const query = {
+    select: (columns: string) => (store.calls.push(`select ${columns}`), query),
+    eq: (column: string, value: string) => (store.calls.push(`eq ${column}=${value}`), query),
+    or: (filter: string) => (store.calls.push(`or ${filter}`), query),
+    order: () => query,
+    limit: () => Promise.resolve({ data: store.rows, error: null }),
+  }
+  const client = {
+    auth: { getSession: () => Promise.resolve({ data: { session: store.userId ? { user: { id: store.userId, email: store.email } } : null } }) },
+    from: (table: string) => (store.calls.push(`from ${table}`), query),
+  }
+  return { STORE_SIGN_IN: true, storeClient: () => Promise.resolve(client), useStoreCustomer: () => null }
+})
 
 // The columns PCR's developer named (27 November 2026; UPD's are the same); the values are made up.
 const row = {
@@ -61,5 +87,47 @@ describe("readOrderRow (the store's orders table)", () => {
     expect(readOrderRow(null)).toBeNull()
     const bare = readOrderRow({ order_number: 'W-1001', created_at: '2026-11-01T00:00:00Z' })
     expect(bare).toEqual({ orderNumber: 'W-1001', date: '2026-11-01T00:00:00Z', currency: 'USD', items: [] })
+  })
+})
+
+describe('fetchStoreOrders (only the signed-in account’s orders)', () => {
+  beforeEach(() => {
+    store.userId = USER
+    store.email = 'lab.owner@example.com'
+    store.rows = [row]
+    store.calls = []
+  })
+
+  it.runIf(BRAND.id === 'pcr')('on Peptides CR asks only for the account’s orders, by user id or email, even for an admin', async () => {
+    const orders = await fetchStoreOrders()
+    expect(store.calls).toContain(`or customer_user_id.eq.${USER},customer_email.eq."lab.owner@example.com"`)
+    expect(orders?.map((o) => o.orderNumber)).toEqual(['APP-0123456789ABCDEF'])
+  })
+
+  it.runIf(BRAND.id === 'pcr')('on Peptides CR reads nothing without a user id (the phone’s own orders show instead)', async () => {
+    store.userId = null
+    expect(await fetchStoreOrders()).toBeNull()
+    expect(store.calls).toEqual([])
+  })
+
+  it.runIf(BRAND.id === 'upd')('on UPD still relies on row-level security (its owner columns aren’t known yet)', async () => {
+    await fetchStoreOrders()
+    expect(store.calls.some((c) => c.startsWith('eq ') || c.startsWith('or '))).toBe(false)
+  })
+})
+
+describe('pcrOwnerFilter', () => {
+  it('matches the user id or the email, lower-cased and quoted', () => {
+    expect(pcrOwnerFilter(USER, ' Lab.Owner@Example.com ')).toBe(`customer_user_id.eq.${USER},customer_email.eq."lab.owner@example.com"`)
+  })
+
+  it('falls back to the user id alone without a usable email', () => {
+    expect(pcrOwnerFilter(USER, undefined)).toBe(`customer_user_id.eq.${USER}`)
+    expect(pcrOwnerFilter(USER, 'a"b@example.com')).toBe(`customer_user_id.eq.${USER}`)
+    expect(pcrOwnerFilter(USER, 'a\\b@example.com')).toBe(`customer_user_id.eq.${USER}`)
+  })
+
+  it('reads nothing when the user id is not a user id', () => {
+    expect(pcrOwnerFilter('user-1,customer_email.neq.x', 'a@example.com')).toBeNull()
   })
 })

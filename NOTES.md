@@ -3373,3 +3373,114 @@ as before.
   real phone number (checked 17 December 2026), so it can't be shown in the cart. UPD has no quote: no change there.
   Checked in a browser with a stand-in quote: "Products $200 · Deal of the Week −$20 · Shipping $0 · Total $180",
   "Place order · $180", asked again when the payment changed, no order placed.
+
+## Orders tab shows only the signed-in account's orders (18 December 2026, on `staging`)
+
+A Peptides CR Supabase admin signed in to the app and saw other customers' orders in Shop → Orders. The app read
+`orders` with no filter and relied on row-level security, which lets an admin read every row. Now, on Peptides CR,
+`fetchStoreOrders` (`src/lib/shop/storeOrders.ts`) adds `.eq('customer_user_id', <session user id>)`; with no user id
+it reads nothing and the phone's own orders show instead. The column was found by name with the public key (PCR's
+`orders` has `customer_user_id` and `customer_email`, and no `user_id`); that it holds the Supabase user id is
+inferred from its name, to be confirmed on staging (the account's own orders still show). Orders placed before the
+account existed (guest orders under the same email) won't show if their `customer_user_id` is empty. UPD is
+unchanged (row-level security only) until its column is known. Account sync already filtered on `user_id`.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only).
+
+## Checked against Peptides CR's app doc (18 December 2026, on `staging`)
+
+PCR's developer sent "Peptides CR app sign-up, login, orders and rewards" (a PDF, kept outside the repo): base URL
+`https://catalog.peptidescostarica.net`, browser calls allowed from `app.peptidescostarica.net` and
+`*--peptidescr.netlify.app`, PCR's own Supabase, and a Turnstile site key (never written here: it lives only in the PCR
+site's Netlify `VITE_TURNSTILE_SITE_KEY`). The app already followed it for: sign-up and reset (paths, fields, `lang`,
+Turnstile actions, the generic reply), login with Supabase (plus the captcha token PCR asked for on 28 November),
+rewards (every number from `rules`, unavailable rewards can't be chosen: only free delivery on PCR now), invites
+(`?invite=`, never `?ref=`, sent as `referralCode`), the order body and quote-then-order flow, the pay-card and
+pay-bank links (never kept), and pay later. Changed:
+- **Orders tab:** PCR's ownership rule is "a confirmed account with the same email as the order", so the filter from
+  earlier today became `customer_user_id = <user id> OR customer_email = "<account email>"` (`pcrOwnerFilter`); an
+  email with a quote or backslash falls back to the user id; nothing is read without a user id.
+- **Pay later:** PCR's message is in `error` ("a message to show, Spanish and English"); `pickMessage` now reads it
+  when it's a sentence, so the customer sees PCR's words instead of the app's generic "can't be paid here".
+- **Sign-up:** PCR's empty phone is left out (`phone?`); passwords over 128 characters are refused in the form
+  ("Use 128 characters or fewer"); `bot_check` and `rate_limited` without a message show the app's existing "security
+  check didn't go through" / "too many tries" instead of "couldn't create the account" (`formProblemKey`, both forms).
+- **Wrong password on PCR** adds: customers who only used the website's emailed code have no password yet and can
+  make one with "Forgot password?" (the doc's heads-up).
+- **Rewards switched off** (`enabled: false`): "Rewards are paused" now also says the kept balance (points, their
+  value, credit), as the doc asks.
+Not done: paying in colones (the doc allows `currency: CRC`), which would change the checkout. The doc's test account
+has $100 credit and 5,000 points once signed up in the PCR app. Checked: typecheck, lint, tests for both brands (the
+old `brands.test` failure on PCR only).
+
+## UPD's real total before Place order (18 December 2026, on `staging`)
+
+UPD's developer: "the price check is live". `POST /api/orders` with the order's body plus `dryRun: true` (only `items`
+is required; signed in with `channel: "app"` and the Bearer token, the tier and rewards apply; the address gives live
+shipping, card adds the card fee if one is set); nothing is saved, spent or sent. The reply is at the top level:
+`{ ok, dryRun, totalUsd, shippingUsd, pricing: { subtotal, volumeDiscount, dealSaving, deal, promoDiscount, promoCode,
+businessDiscount, shipping, protection, rewardsDiscount, giftCard, cardFee, total }, rewards, giftCard, items }`. Show
+`totalUsd` as the total ("on big carts dealSaving can look odd"); placing sends the same body without dryRun and no
+total. Errors as an order's (400 with field messages, 401).
+- `/api/orders/quote` now quotes UPD too (`quoteUpdOrder`, `readUpdQuote` in `netlify/lib/checkout.ts`), with the body
+  `buildStoreRequest` builds for the order plus `dryRun`. Lines: products, volume discount, the deal (by `pricing.deal`
+  when it's a name), the promo code (new `promo` kind, "Promo code SAVE5"), other savings, points and credit
+  (`rewardsDiscount`), shipping, the card fee (new `cardFee` row), total. Lines that don't add up to `totalUsd` are
+  left out. A reply not marked `dryRun: true` is no quote and is logged (`upd-quote-not-dry-run`): it would mean UPD
+  ignored the flag.
+- The checkout asks on both brands now, in the same existing totals box; on UPD the promo code is sent with the quote
+  and a new code asks again. A code UPD refuses leaves the estimate; placing the order shows UPD's message as before.
+- Placing a UPD order is unchanged. The mock store answers `dryRun` in UPD's shape.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser. **First staging check:** UPD has no sandbox, so after reaching checkout's last step once, confirm in UPD's
+admin that no order was created.
+
+## Peptides CR: the real total in the cart, and the promo code (18 December 2026, on `staging`)
+
+PCR's developer: "PCR price check now works with just the cart. Send channel: "app", dryRun: true and only order.items
+with the Bearer token, no name/phone/order number needed. Add payment_method, promo_code or redeem if the customer
+picked them. Card fee (10% now) isn't in totalUsd, it's added on the card page."
+- **The cart** (PCR only, approved by the user): signed in, the cart step asks `/api/orders/quote` with
+  `{ cart: true, items, language }` and shows PCR's own totals (deal, volume discount, total) where "Estimated
+  subtotal" was; the estimate stays while it loads or if PCR gives no total. Server: `parseCartQuote` in
+  `netlify/lib/checkout.ts`; `buildPcrOrderBody` sends exactly `{ channel: 'app', dryRun: true, order: { items } }`,
+  plus `payment_method`, `promo_code` and `redeem` when given. UPD refuses a cart quote (400). Client: `quoteCart`.
+- **The promo code box on PCR too** (approved by the user): sent with the quote and the order as `order.promo_code`.
+  The quote names it ("Promo code SAVE10") when PCR answers `promoApplied: true` and there's no deal; with both, one
+  "Discount" line. **Inferences, to confirm with PCR:** that `promo_code` sits inside `order` (like `payment_method`),
+  and that `promoDiscount`/`promoApplied` carry the code's saving.
+- **The card fee** is not shown: the user chose to ask PCR to send it in the quote rather than hard-code 10%.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser.
+
+**21 December 2026, PCR's developer answered:**
+- "the quote now has cardFee: { pct, feeUsd, feeCrc, totalUsd, totalCrc, applies }. applies is true when payment_method
+  is card. Card is charged in USD, so cardFee.totalUsd is the exact one." The checkout, the placed order and its result
+  now show a "Card fee" line and `cardFee.totalUsd` as the total when it applies and adds up (`pcrCardFee` in
+  `netlify/lib/pcrOrders.ts`). The order still sends PCR `pricing.totalUsd` (without the fee), as before. Read at the
+  quote's top level, or in `pricing` (where it sits wasn't said).
+- "yes order.promo_code is right. If the code wins you get pricing.promoApplied: true and the saving in
+  pricing.promoDiscount. With a deal running too, the bigger saving wins, never both. If the deal wins, promoApplied is
+  false and promoDiscount shows the deal's saving. A bad code gives a 400." So `promoApplied: true` is always the
+  code's line (named by the code), otherwise the deal's. A bad code: the quote has no total (the estimate stays), and
+  Place order shows PCR's message; nothing is placed.
+- PCR gave a test code (5%, until 25 December; not written here). Quotes don't use it up, but staging uses PCR's live
+  database: an order placed with it is a real order.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only), both builds.
+
+## The promo code checked while typing, and why a code wasn't used (21 December 2026, on `staging`)
+
+Approved by the user: a wrong code shows the store's message under the code box while typing, not only at Place
+order; and when PCR's deal beats the code (PCR's rule, "the bigger saving wins, never both"), a line under the box
+says so. The user kept PCR's rule rather than asking PCR to stack the two.
+- **A wrong code:** PCR's 400 body for a bad code wasn't shown, so the app doesn't read it for a code. Instead, when a
+  quote with a code is refused with a 400, `/api/orders/quote` asks again without the code; if that one is priced, the
+  code was the problem: it answers `{ ok: true, totals, promo: { status: 'refused', message } }` (the totals without
+  the code, the store's message when it sent one, else "{{store}} didn't accept this code…"). Both stores (UPD's 400
+  has field messages). A 429, another 4xx, or a second refusal says nothing about the code. With a refused code, Place
+  order goes back to the code box instead of sending.
+- **The deal won:** PCR's quote with a code, `promoApplied` false and `dealOffer` set: `promo: { status:
+  'deal-better', deal }`, shown as "Your code isn't used on this order: “Deal of the Week” saves you more." It doesn't
+  stop the order.
+- The hint under the box now says the store checks the code and shows its saving in the total.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
+browser.

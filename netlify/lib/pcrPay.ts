@@ -1,6 +1,6 @@
 /**
  * A fresh payment link for one of the signed-in customer's own unpaid Peptides CR orders, as PCR's developer gave it
- * (2 December 2026; section 4 of their app API doc, which isn't in this repository):
+ * (2 December 2026; section 4 of their app doc, "Peptides CR app sign-up, login, orders and rewards", seen 18 December):
  *
  *   POST https://catalog.peptidescostarica.net/api/orders/pay
  *   Authorization: Bearer <the customer's Supabase access token>
@@ -10,12 +10,15 @@
  * links an order comes back with run out (card 30 minutes, SINPE or bank 7 days), so the app doesn't keep them: it
  * asks here each time an unpaid order is opened.
  *
- * When the order can't be paid: `errorCode` and a ready-to-show message in Spanish and English. Codes:
- * already_paid, cancelled, declined, order_expired (older than 30 days), payment_in_progress, no_payment_link
- * (WhatsApp orders), instructions_changed, order_not_found, sign_in_required.
+ * Only the customer's own order: "a confirmed account with the same email as the order". When the order can't be
+ * paid, the doc says each error has `error`, "a message to show, Spanish and English", and `errorCode`: 401
+ * sign_in_required, 400 order_number_invalid, 404 order_not_found, 409 already_paid (hide the button), cancelled,
+ * declined, payment_in_progress, not_awaiting_payment, no_payment_link (WhatsApp orders), instructions_changed,
+ * 410 order_expired (older than 30 days).
  *
- * **Not confirmed (section 4 not seen):** how the two-language message is laid out. It's read as `message` (a string,
- * or `{ es, en }`), or `message_es`/`message_en`, or `messageEs`/`messageEn`, bare or under `data`.
+ * How the two languages are laid out isn't shown, so the message is read from `error` when it's a sentence (a code
+ * has no spaces), and also from `message` (a string, or `{ es, en }`), `message_es`/`message_en` or
+ * `messageEs`/`messageEn`, bare or under `data`.
  */
 import type { FetchLike } from './catalogue.ts'
 import { customerToken } from './checkout.ts'
@@ -52,14 +55,19 @@ export function pickMessage(body: unknown, lang: 'es' | 'en'): string | undefine
   const other = lang === 'es' ? 'en' : 'es'
   const cap = (l: string) => l.charAt(0).toUpperCase() + l.slice(1)
   const fromObject = (v: unknown, l: string) => (isRecord(v) ? clean(v[l]) : undefined)
+  // `error` is the message when it's a sentence (the doc, 18 December 2026); a bare code isn't for the customer.
+  const sentence = (v: unknown) => (typeof v === 'string' && /\s/.test(v.trim()) ? clean(v) : undefined)
   return (
     fromObject(b.message, lang) ??
     clean(b[`message_${lang}`]) ??
     clean(b[`message${cap(lang)}`]) ??
+    fromObject(b.error, lang) ??
     clean(b.message) ??
+    sentence(b.error) ??
     fromObject(b.message, other) ??
     clean(b[`message_${other}`]) ??
-    clean(b[`message${cap(other)}`])
+    clean(b[`message${cap(other)}`]) ??
+    fromObject(b.error, other)
   )
 }
 

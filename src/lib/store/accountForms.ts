@@ -32,6 +32,8 @@ export const IN_APP_ACCOUNT_FORMS = STORE_SIGN_IN && /^[0-3]x[A-Za-z0-9_-]{10,}$
 
 /** UPD's website asks for at least this many characters. */
 export const MIN_PASSWORD = 12
+/** Peptides CR's limit (its app doc, 18 December 2026: "12–128 characters"). */
+export const MAX_PASSWORD = 128
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -47,13 +49,14 @@ export interface SignUpInput {
   marketingOptIn: boolean
 }
 
-export type SignUpField = 'fullName' | 'email' | 'password' | 'confirm' | 'ack'
+export type SignUpField = 'fullName' | 'email' | 'password' | 'passwordLong' | 'confirm' | 'ack'
 
 /** The first thing to fix, in the form's order; null when it can be sent. */
 export function signUpProblem(input: SignUpInput): SignUpField | null {
   if (input.fullName.trim().length < 2) return 'fullName'
   if (!EMAIL.test(input.email.trim())) return 'email'
   if (input.password.length < MIN_PASSWORD) return 'password'
+  if (input.password.length > MAX_PASSWORD) return 'passwordLong'
   if (input.password !== input.confirm) return 'confirm'
   if (!input.ack) return 'ack'
   return null
@@ -63,7 +66,24 @@ export function validEmail(email: string): boolean {
   return EMAIL.test(email.trim())
 }
 
-export type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean }
+/**
+ * `code`: the store's refusal code when the app has its own words for it (PCR's 403 bot_check: the Turnstile check
+ * failed; 429 rate_limited: too many tries), used when the store sent no message.
+ */
+export type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean; code?: 'bot_check' | 'rate_limited' }
+
+/**
+ * The app's own words for a refused form (an i18n key), when they fit better than a general "couldn't": offline,
+ * or the store's bot check or rate limit when the store sent no message. Undefined: show the store's message, or
+ * the form's general one.
+ */
+export function formProblemKey(result: Extract<FormResult, { ok: false }>): string | undefined {
+  if (result.offline) return 'signIn.problem.offline'
+  if (result.message) return undefined
+  if (result.code === 'bot_check') return 'signIn.problem.captcha'
+  if (result.code === 'rate_limited') return 'signIn.problem.busy'
+  return undefined
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -90,7 +110,10 @@ async function post(path: string, body: Record<string, unknown>, fetchFn: typeof
     const fieldMessage = isRecord(json) && isRecord(json.fields) ? Object.values(json.fields).find((v) => typeof v === 'string' && v.trim()) : undefined
     // An `error` that is a code ("bot_check") isn't for the customer; one that is a sentence is.
     const error = isRecord(json) && typeof json.error === 'string' && /\s/.test(json.error.trim()) ? json.error : undefined
-    return { ok: false, message: isRecord(json) ? (messageFrom(fieldMessage) ?? messageFrom(json.message) ?? messageFrom(error)) : undefined }
+    const message = isRecord(json) ? (messageFrom(fieldMessage) ?? messageFrom(json.message) ?? messageFrom(error)) : undefined
+    const codes = isRecord(json) ? [json.errorCode, json.error, json.code] : []
+    const code = codes.includes('bot_check') ? 'bot_check' : response.status === 429 || codes.includes('rate_limited') ? 'rate_limited' : undefined
+    return { ok: false, ...(message ? { message } : {}), ...(code ? { code } : {}) }
   }
   const data = isRecord(json) && isRecord(json.data) ? json.data : isRecord(json) ? json : {}
   return { ok: true, message: messageFrom(data.message) }
@@ -100,8 +123,14 @@ async function post(path: string, body: Record<string, unknown>, fetchFn: typeof
 export type FormLang = 'es' | 'en'
 
 export function registerStoreAccount(input: SignUpInput, turnstileToken: string, fetchFn: typeof fetch = fetch, lang: FormLang = 'en'): Promise<FormResult> {
-  const common = { email: input.email.trim(), password: input.password, fullName: input.fullName.trim(), phone: input.phone.trim(), turnstileToken }
-  return post('/api/customer/auth/register', BRAND.id === 'pcr' ? { ...common, lang } : { ...common, marketingOptIn: input.marketingOptIn }, fetchFn)
+  const phone = input.phone.trim()
+  const common = { email: input.email.trim(), password: input.password, fullName: input.fullName.trim(), turnstileToken }
+  // PCR's phone is optional (`phone?`): left out when empty. UPD's form always sends one, as its website does.
+  return post(
+    '/api/customer/auth/register',
+    BRAND.id === 'pcr' ? { ...common, ...(phone ? { phone } : {}), lang } : { ...common, phone, marketingOptIn: input.marketingOptIn },
+    fetchFn,
+  )
 }
 
 export function recoverStorePassword(email: string, turnstileToken: string, fetchFn: typeof fetch = fetch, lang: FormLang = 'en'): Promise<FormResult> {

@@ -25,6 +25,7 @@ import {
   paidOnStorePage,
   paymentMethodsFor,
   placeOrder,
+  quoteCart,
   quoteOrder,
   saveCustomer,
   savePlacedOrder,
@@ -33,6 +34,8 @@ import {
   type OrderDiscount,
   type OrderTotals,
   type PlacedOrder,
+  type PromoAnswer,
+  type QuoteAnswer,
 } from '../../lib/shop/checkout'
 import { paidUsd, useOrderPaid } from '../../lib/shop/useOrderPaid'
 import { useStoreAccount, type StoreAccount } from '../../lib/store/account'
@@ -50,21 +53,26 @@ import { StoreAccountForms, type AccountMode } from './StoreSignIn'
 type Step = 'cart' | 'confirm' | 'details' | 'result'
 
 /**
- * Peptides CR quotes an order before it's placed (its `dryRun`), so the checkout shows its real total, with its deal
- * and volume discount by name, above Place order. UPD has no quote: its checkout shows the estimate as before.
+ * Both stores quote an order before it's placed (their `dryRun`: Peptides CR's, and UPD's from 18 December 2026), so
+ * the checkout shows the real total, with the deal, volume discount, promo code and rewards, above Place order.
  */
-const QUOTES = BRAND.id === 'pcr'
+const QUOTES = true
+/**
+ * Peptides CR's quote also takes the cart alone (its developer, 18 December 2026), so the cart shows its real total,
+ * with the deal, where the estimated subtotal was.
+ */
+const CART_QUOTES = BRAND.id === 'pcr'
 /** How long the details must rest before the quote is asked for (typing an address doesn't ask at every key). */
 const QUOTE_WAIT_MS = 700
 
-type Quote = { status: 'loading' } | { status: 'ready'; totals: OrderTotals } | null
+type Quote = { status: 'loading' } | { status: 'ready'; totals: OrderTotals; promo?: PromoAnswer } | null
 
 /**
  * The store's quote for the order described by `key` (null: none to ask for), asked a moment after `key` last
  * changed. A quote for an earlier `key` is never shown.
  */
-function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise<OrderTotals | null>): Quote {
-  const [answer, setAnswer] = useState<{ key: string; totals: OrderTotals | null } | null>(null)
+function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise<QuoteAnswer | null>): Quote {
+  const [answer, setAnswer] = useState<{ key: string; quote: QuoteAnswer | null } | null>(null)
   const askRef = useRef(ask)
   useEffect(() => {
     askRef.current = ask
@@ -73,8 +81,8 @@ function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise
     if (key === null) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      void askRef.current(controller.signal).then((totals) => {
-        if (!controller.signal.aborted) setAnswer({ key, totals })
+      void askRef.current(controller.signal).then((quote) => {
+        if (!controller.signal.aborted) setAnswer({ key, quote })
       })
     }, QUOTE_WAIT_MS)
     return () => {
@@ -84,7 +92,7 @@ function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise
   }, [key])
   if (key === null) return null
   if (answer?.key !== key) return { status: 'loading' }
-  return answer.totals ? { status: 'ready', totals: answer.totals } : null
+  return answer.quote ? { status: 'ready', ...answer.quote } : null
 }
 
 /** Both stores refuse app orders from customers who aren't signed in (guest orders are blocked from the app). */
@@ -173,27 +181,46 @@ export function CheckoutSheet({
   // The store's own total, asked for once the details are complete (the research box aside) and again when anything
   // that could change the price does: the products, payment, points and credit, or the address.
   const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
+  // The promo code, once it's a well-formed code (the store checks it; one it refuses shows its message, see promoAnswer).
+  const quotePromo = PROMO_ENABLED ? (cleanPromoCode(promo) ?? '') : ''
   const quoteKey =
     QUOTES && (step === 'details' || step === 'confirm') && !(SIGN_IN_TO_ORDER && !customer) && view.lines.length > 0 && !firstInvalidField({ ...effective, researchUseAck: true }, BRAND.id)
       ? JSON.stringify([
           view.lines.map(({ line }) => [line.ref, line.qty]),
           effective.paymentMethod,
           quoteRedeem ?? null,
+          quotePromo,
           [effective.line1, effective.line2, effective.city, effective.region, effective.postalCode].map((v) => v.trim()),
           locale,
         ])
       : null
-  const quote = useOrderQuote(quoteKey, async (signal) =>
-    quoteOrder(
-      view.lines.map(({ line }) => line),
+  // On the cart (Peptides CR): the products alone.
+  const cartQuoteKey =
+    CART_QUOTES && step === 'cart' && customer && view.lines.length > 0 ? JSON.stringify(['cart', view.lines.map(({ line }) => [line.ref, line.qty]), locale]) : null
+  const quote = useOrderQuote(quoteKey ?? cartQuoteKey, async (signal) => {
+    const lines = view.lines.map(({ line }) => line)
+    const accessToken = await storeAccessToken()
+    if (!quoteKey) return quoteCart(lines, locale, fetch, accessToken, signal)
+    return quoteOrder(
+      lines,
       effective,
       locale,
       fetch,
-      { ref: currentReferral(), accessToken: await storeAccessToken(), ...(quoteRedeem ? { redeem: quoteRedeem } : {}) },
+      { ref: currentReferral(), accessToken, ...(quoteRedeem ? { redeem: quoteRedeem } : {}), ...(quotePromo ? { promoCode: quotePromo } : {}) },
       signal,
-    ),
-  )
+    )
+  })
   const quotedTotal = quote?.status === 'ready' ? formatPrice({ currency: quote.totals.currency, amount: quote.totals.total }, locale) : null
+  // What the store said about the code, under the code box, a moment after it's typed: refused (the store's message;
+  // the total shown is then without the code), or not used because the store's deal saves more (Peptides CR's rule).
+  const promoAnswer = quote?.status === 'ready' && quotePromo ? quote.promo : undefined
+  const promoMessage = promoError
+    ? t('checkout.errors.promo')
+    : promoAnswer?.status === 'refused'
+      ? (promoAnswer.message ?? t('checkout.promoRefused', { store: BRAND.store.name }))
+      : undefined
+  const promoNote =
+    promoAnswer?.status === 'deal-better' ? (promoAnswer.deal ? t('checkout.promoDealBetter', { deal: promoAnswer.deal }) : t('checkout.promoDealBetterUnnamed')) : undefined
   const update = <K extends keyof CheckoutForm>(key: K, value: CheckoutForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
     setProblem(null)
@@ -210,6 +237,11 @@ export function CheckoutSheet({
     const promoCode = PROMO_ENABLED ? cleanPromoCode(promo) : ''
     if (promoCode === null) {
       setPromoError(true)
+      document.getElementById('checkout-promo')?.focus()
+      return
+    }
+    // The store already refused this code (its message is under the box): no order is sent with it.
+    if (promoAnswer?.status === 'refused') {
       document.getElementById('checkout-promo')?.focus()
       return
     }
@@ -365,12 +397,17 @@ export function CheckoutSheet({
                   </li>
                 ))}
               </ul>
-              {view.subtotal && (
-                <div className="flex items-baseline justify-between border-t border-border pt-3">
-                  <span className="text-sm text-muted-foreground">{t('checkout.estimatedSubtotal')}</span>
-                  <span className="font-display text-lg font-bold tabular-nums text-foreground">{formatPrice(view.subtotal, locale)}</span>
-                </div>
+              {quote?.status === 'ready' ? (
+                <TotalsList totals={quote.totals} locale={locale} />
+              ) : (
+                view.subtotal && (
+                  <div className="flex items-baseline justify-between border-t border-border pt-3">
+                    <span className="text-sm text-muted-foreground">{t('checkout.estimatedSubtotal')}</span>
+                    <span className="font-display text-lg font-bold tabular-nums text-foreground">{formatPrice(view.subtotal, locale)}</span>
+                  </div>
+                )
               )}
+              {quote?.status === 'loading' && <QuoteLoading />}
               {view.lines.length > 0 && <p className="text-xs leading-relaxed text-muted-foreground">{t('checkout.storePrices', { store: BRAND.store.name })}</p>}
             </SheetBody>
             <Footer>
@@ -431,7 +468,8 @@ export function CheckoutSheet({
                 {PROMO_ENABLED && (
                   <PromoField
                     value={promo}
-                    error={promoError}
+                    error={promoMessage}
+                    note={promoNote}
                     onChange={(value) => {
                       setPromo(value)
                       setPromoError(false)
@@ -668,7 +706,8 @@ export function CheckoutSheet({
               {PROMO_ENABLED && (
                 <PromoField
                   value={promo}
-                  error={promoError}
+                  error={promoMessage}
+                  note={promoNote}
                   onChange={(value) => {
                     setPromo(value)
                     setPromoError(false)
@@ -799,10 +838,11 @@ function SpendRows({
   )
 }
 
-/** The promo code box: only UPD's order takes one (its website has the same box). */
-const PROMO_ENABLED = BRAND.id === 'upd'
+/** The promo code box: both stores take one (UPD's `promoCode`; Peptides CR's `promo_code` since 18 December 2026). */
+const PROMO_ENABLED = true
 
-function PromoField({ value, error, onChange }: { value: string; error: boolean; onChange: (value: string) => void }) {
+/** `error`: what's wrong with the code (its form, or the store refused it); `note`: why the store didn't use it. */
+function PromoField({ value, error, note, onChange }: { value: string; error?: string; note?: string; onChange: (value: string) => void }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-2">
@@ -817,19 +857,22 @@ function PromoField({ value, error, onChange }: { value: string; error: boolean;
         value={value}
         maxLength={40}
         placeholder={t('checkout.promoPlaceholder')}
-        aria-invalid={error || undefined}
+        aria-invalid={error ? true : undefined}
         aria-describedby={error ? 'checkout-promo-error' : 'checkout-promo-hint'}
         onChange={(e) => onChange(e.target.value)}
       />
-      {error ? (
-        <p id="checkout-promo-error" className="text-sm text-destructive">
-          {t('checkout.errors.promo')}
-        </p>
-      ) : (
-        <p id="checkout-promo-hint" className="text-xs text-muted-foreground">
-          {t('checkout.promoHint', { store: BRAND.store.name })}
-        </p>
-      )}
+      {/* The store's answer comes a moment after typing: read out when it does. */}
+      <div aria-live="polite">
+        {error ? (
+          <p id="checkout-promo-error" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : (
+          <p id="checkout-promo-hint" className="text-xs text-muted-foreground">
+            {note ?? t('checkout.promoHint', { store: BRAND.store.name })}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -927,6 +970,7 @@ function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale })
       {totals.discounts?.map((d, i) => row(discountLabel(d, t), -d.amount, false, `discount-${i}`))}
       {totals.discount ? row(t('checkout.discount'), -totals.discount) : null}
       {totals.shipping !== undefined && row(t('checkout.shipping'), totals.shipping)}
+      {totals.cardFee ? row(t('checkout.cardFee'), totals.cardFee) : null}
       {row(t('checkout.total'), totals.total, true)}
       {totals.rewards && <RewardsAppliedNote applied={totals.rewards} locale={locale} />}
     </dl>
@@ -937,6 +981,7 @@ function TotalsList({ totals, locale }: { totals: OrderTotals; locale: Locale })
 function discountLabel(d: OrderDiscount, t: (key: string, options?: Record<string, unknown>) => string): string {
   if (d.kind === 'deal') return d.name ?? t('checkout.dealDiscount')
   if (d.kind === 'volume') return d.percent ? t('checkout.volumeDiscountPercent', { percent: d.percent }) : t('checkout.volumeDiscount')
+  if (d.kind === 'promo') return d.name ? t('checkout.promoDiscountCode', { code: d.name }) : t('checkout.promo')
   return t('checkout.discount')
 }
 

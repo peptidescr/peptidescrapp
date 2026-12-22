@@ -40,7 +40,9 @@ import { WELCOME, WELCOME_LOGO, type Headline } from '@/content/welcome'
 import { GoogleMark } from '@/components/shop/GoogleMark'
 import { TurnstileWidget } from '@/components/shop/Turnstile'
 import {
+  formProblemKey,
   IN_APP_ACCOUNT_FORMS,
+  MAX_PASSWORD,
   MIN_PASSWORD,
   recoverStorePassword,
   registerStoreAccount,
@@ -286,7 +288,11 @@ function AuthSheet({ mode, onMode, googleProblem }: { mode: AuthMode; onMode: (m
   }
 
   const bad: SignUpField | null = showErrors && mode === 'signup' ? signUpProblem(input) : null
-  const fieldError = (field: SignUpField) => (bad === field ? t(`signIn.signUpErrors.${field}`, { count: MIN_PASSWORD }) : undefined)
+  const fieldError = (field: SignUpField) => {
+    // A password that's too long is shown on the password field.
+    if (field === 'password' && bad === 'passwordLong') return t('signIn.signUpErrors.passwordLong', { count: MAX_PASSWORD })
+    return bad === field ? t(`signIn.signUpErrors.${field}`, { count: MIN_PASSWORD }) : undefined
+  }
   const captchaOnLogIn = BRAND.store.captchaOnSignIn
 
   async function google() {
@@ -312,7 +318,7 @@ function AuthSheet({ mode, onMode, googleProblem }: { mode: AuthMode; onMode: (m
       setShowErrors(true)
       const first = signUpProblem(input)
       if (first) {
-        document.getElementById(`wob-${first}`)?.focus()
+        document.getElementById(`wob-${first === 'passwordLong' ? 'password' : first}`)?.focus()
         return
       }
       if (!token) return
@@ -326,7 +332,8 @@ function AuthSheet({ mode, onMode, googleProblem }: { mode: AuthMode; onMode: (m
         onMode('sent')
         return
       }
-      setProblem(result.offline ? t('signIn.problem.offline') : (result.message ?? t('signIn.signUpFailed', { store })))
+      const key = formProblemKey(result)
+      setProblem(key ? t(key) : (result.message ?? t('signIn.signUpFailed', { store })))
       return
     }
     if (mode === 'recover') {
@@ -344,7 +351,8 @@ function AuthSheet({ mode, onMode, googleProblem }: { mode: AuthMode; onMode: (m
         onMode('sent')
         return
       }
-      setProblem(result.offline ? t('signIn.problem.offline') : (result.message ?? t('signIn.recoverFailed')))
+      const key = formProblemKey(result)
+      setProblem(key ? t(key) : (result.message ?? t('signIn.recoverFailed')))
       return
     }
     if (!input.email.trim() || !input.password || (captchaOnLogIn && !token)) return
@@ -353,7 +361,10 @@ function AuthSheet({ mode, onMode, googleProblem }: { mode: AuthMode; onMode: (m
     setSending(false)
     if (captchaOnLogIn && result !== 'ok') setResetKey((k) => k + 1)
     // On 'ok' the app moves on by itself (the customer changed).
-    if (result !== 'ok') setProblem(t(`signIn.problem.${result}`, { store }))
+    // Peptides CR: customers who only used the website's emailed code have no password yet (its developer, 18
+    // December 2026); "Forgot password?" is how they make one.
+    if (result === 'wrong' && BRAND.id === 'pcr') setProblem(`${t('signIn.problem.wrong')} ${t('signIn.problem.noPasswordYet')}`)
+    else if (result !== 'ok') setProblem(t(`signIn.problem.${result}`, { store }))
   }
 
   if (mode === 'sent') {
