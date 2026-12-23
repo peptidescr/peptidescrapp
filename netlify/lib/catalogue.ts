@@ -46,6 +46,11 @@ export interface StoreProduct {
   price?: StorePrice
   /** What it sold for before a sale; only present when it's higher than `price`. */
   regularPrice?: StorePrice
+  /**
+   * The store's own "as low as" price per vial when buying several (`as_low_as`, on Peptides CR's sizes since December
+   * 2026: its price at 10 vials with the better of the week's deal and the volume discount). Only when below `price`.
+   */
+  lowPrice?: StorePrice
   /** The same price in the local currency, for reference (Peptides CR's colones beside the dollars it charges). */
   altPrice?: StorePrice
   /** The store's own image links, loaded from there and never copied (both stores ask for that). */
@@ -68,11 +73,31 @@ export interface StoreProduct {
   orderRef?: string
 }
 
+/** A text in each language, as the store gives it. */
+export interface StoreText {
+  en?: string
+  es?: string
+}
+
+/** Spend `minUsd` or more: `offUsd` or `percent` off the order. */
+export interface SpendTier {
+  minUsd: number
+  offUsd?: number
+  percent?: number
+}
+
+/** The store's current offers, for the Shop to show. The store applies them itself; nothing here prices an order. */
+export interface StorePromotion {
+  deal?: { name: StoreText; headline?: StoreText; note?: StoreText; startsAt?: string; endsAt?: string; spendTiers: SpendTier[] }
+  volumeTiers?: { minUnits: number; percent: number }[]
+}
+
 export interface CatalogueResponse {
   version: 1
   brand: CatalogueBrand
   fetchedAt: string
   products: StoreProduct[]
+  promotion?: StorePromotion
   /** Present (true) only when this site takes orders in the app; see netlify/lib/checkout.ts. */
   checkout?: true
 }
@@ -217,6 +242,13 @@ function readListPrice(product: StoreProduct, raw: Record<string, unknown>): voi
   const salePrice = amount(raw.sale_price)
   if (salePrice !== undefined && listPrice !== undefined && salePrice < listPrice) setPrices(product, 'USD', salePrice, listPrice)
   else setPrices(product, 'USD', listPrice, amount(raw.original_price_usd))
+  readLowPrice(product, raw.as_low_as)
+}
+
+/** The store's "as low as" price, only when it's a real saving on the price now. */
+function readLowPrice(product: StoreProduct, value: unknown): void {
+  const low = amount(value)
+  if (low !== undefined && product.price && low < product.price.amount) product.lowPrice = { currency: product.price.currency, amount: low }
 }
 
 /** One USA Peptide Depot /api/products entry → StoreProduct. Hidden/inactive products are skipped. */
@@ -267,8 +299,11 @@ export function fromPcrProduct(input: unknown): StoreProduct[] {
       orderRef: `${slug}-${sizeSlug}`,
       inStock: base.inStock && size.in_stock !== false,
     }
-    if (sizes.length === 1) readListPrice(product, { ...raw, price: size.price })
-    else setPrices(product, 'USD', amount(size.price), undefined)
+    if (sizes.length === 1) readListPrice(product, { ...raw, price: size.price, as_low_as: size.as_low_as })
+    else {
+      setPrices(product, 'USD', amount(size.price), undefined)
+      readLowPrice(product, size.as_low_as)
+    }
     if (sizes.length === 1 && stock !== undefined) product.stock = stock
     // The product's one picture and COA show one size (GHK-Cu 100 mg showed the 50 mg vial, 17 December 2026); a
     // size's own `image` / `coa_url`, asked of PCR under those names, replace them when PCR sends them.
@@ -313,38 +348,97 @@ function dedupeBySlug(products: StoreProduct[]): StoreProduct[] {
   return products.filter((p) => (seen.has(p.slug) ? false : (seen.add(p.slug), true))).slice(0, MAX_PRODUCTS)
 }
 
-/** Peptides CR: its site's own product endpoint, `{ data: { products: [...] } }`, one product per vial size. */
-export async function fetchPcrProducts(fetchFn: FetchLike): Promise<StoreProduct[]> {
-  return (await fetchPcrList(fetchFn)).products
+function storeText(en: unknown, es: unknown, max: number): StoreText | undefined {
+  const out: StoreText = {}
+  const enText = text(en, max)
+  const esText = text(es, max)
+  if (enText) out.en = enText
+  if (esText) out.es = esText
+  return enText || esText ? out : undefined
+}
+
+function isoDate(value: unknown): string | undefined {
+  const ms = typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined
+}
+
+const MAX_TIERS = 8
+
+function percentOff(value: unknown): number | undefined {
+  const n = amount(value)
+  return n !== undefined && n < 100 ? n : undefined
+}
+
+/** `data.promotion` as Peptides CR sends it (December 2026). UPD's list has none yet; the same shape would be read. */
+export function readPromotion(input: unknown): StorePromotion | undefined {
+  if (!isRecord(input)) return undefined
+  const promotion: StorePromotion = {}
+  const deal = isRecord(input.deal) ? input.deal : undefined
+  const name = storeText(deal?.name_en, deal?.name_es, 60)
+  if (deal && name) {
+    const spendTiers = (Array.isArray(deal.spend_tiers) ? deal.spend_tiers.filter(isRecord) : [])
+      .flatMap((tier): SpendTier[] => {
+        const minUsd = amount(tier.min_total_usd)
+        const offUsd = amount(tier.discount_usd)
+        const percent = percentOff(tier.discount_pct)
+        if (minUsd === undefined || (offUsd === undefined && percent === undefined)) return []
+        return [{ minUsd, ...(offUsd !== undefined ? { offUsd } : { percent }) }]
+      })
+      .sort((a, b) => a.minUsd - b.minUsd)
+      .slice(0, MAX_TIERS)
+    promotion.deal = { name, spendTiers }
+    const headline = storeText(deal.headline_en, deal.headline_es, 120)
+    if (headline) promotion.deal.headline = headline
+    const note = storeText(deal.note_en, deal.note_es, MAX_TEXT)
+    if (note) promotion.deal.note = note
+    const startsAt = isoDate(deal.starts_at)
+    if (startsAt) promotion.deal.startsAt = startsAt
+    const endsAt = isoDate(deal.ends_at)
+    if (endsAt) promotion.deal.endsAt = endsAt
+  }
+  const volumeTiers = (Array.isArray(input.volume_tiers) ? input.volume_tiers.filter(isRecord) : [])
+    .flatMap((tier) => {
+      const minUnits = wholeCount(tier.min_units)
+      const percent = percentOff(tier.discount_pct)
+      return minUnits && percent !== undefined ? [{ minUnits, percent }] : []
+    })
+    .sort((a, b) => a.minUnits - b.minUnits)
+    .slice(0, MAX_TIERS)
+  if (volumeTiers.length > 0) promotion.volumeTiers = volumeTiers
+  return promotion.deal || promotion.volumeTiers ? promotion : undefined
 }
 
 /** A store deal's name in each language, as PCR's list gives it ("Deal of the Week" / "Oferta de la semana"). */
-export interface DealName {
-  en?: string
-  es?: string
+export type DealName = StoreText
+
+/** A store's list as its endpoint gives it: the products, and its offers when it sends them. */
+export interface StoreList {
+  products: StoreProduct[]
+  promotion?: StorePromotion
 }
 
 /**
- * Peptides CR's product list and the name of its current deal (`data.promotion.deal`, added 17 December 2026), for
+ * Peptides CR's product list (`{ data: { products: [...] } }`, one product per vial size), its offers, and the name of its current deal (`data.promotion.deal`, added 17 December 2026), for
  * naming the deal's discount in an order's totals.
  */
-export async function fetchPcrList(fetchFn: FetchLike): Promise<{ products: StoreProduct[]; deal?: DealName }> {
+export async function fetchPcrList(fetchFn: FetchLike): Promise<StoreList & { deal?: DealName }> {
   const { body } = await getJson(fetchFn, PCR_PRODUCTS_URL)
   const data = isRecord(body) && isRecord(body.data) ? body.data : undefined
   if (!data || !Array.isArray(data.products)) throw new Error('unexpected PCR response')
   const products = dedupeBySlug(data.products.flatMap(fromPcrProduct))
-  const deal = isRecord(data.promotion) && isRecord(data.promotion.deal) ? data.promotion.deal : undefined
-  const en = text(deal?.name_en, 60)
-  const es = text(deal?.name_es, 60)
-  return en || es ? { products, deal: { ...(en ? { en } : {}), ...(es ? { es } : {}) } } : { products }
+  const promotion = readPromotion(data.promotion)
+  return { products, ...(promotion ? { promotion } : {}), ...(promotion?.deal ? { deal: promotion.deal.name } : {}) }
 }
 
 /** USA Peptide Depot: its site's own product endpoint, `{ data: { products: [...] } }`. */
-export async function fetchUpdProducts(fetchFn: FetchLike): Promise<StoreProduct[]> {
+export async function fetchUpdList(fetchFn: FetchLike): Promise<StoreList> {
   const { body } = await getJson(fetchFn, UPD_PRODUCTS_URL)
-  const list = isRecord(body) && isRecord(body.data) ? body.data.products : undefined
+  const data = isRecord(body) && isRecord(body.data) ? body.data : undefined
+  const list = data?.products
   if (!Array.isArray(list)) throw new Error('unexpected UPD response')
-  return dedupeBySlug(list.map(fromUpdProduct).filter((p): p is StoreProduct => p !== null))
+  const products = dedupeBySlug(list.map(fromUpdProduct).filter((p): p is StoreProduct => p !== null))
+  const promotion = readPromotion(data?.promotion)
+  return { products, ...(promotion ? { promotion } : {}) }
 }
 
 export function toCatalogueBrand(value: string | undefined): CatalogueBrand {
@@ -363,19 +457,21 @@ export async function handleCatalogueRequest(
   now: Date = new Date(),
   options: CatalogueOptions = {},
 ): Promise<Response> {
-  let products: StoreProduct[]
+  let list: StoreList
   try {
-    products = brand === 'pcr' ? await fetchPcrProducts(fetchFn) : await fetchUpdProducts(fetchFn)
+    list = brand === 'pcr' ? await fetchPcrList(fetchFn) : await fetchUpdList(fetchFn)
   } catch (err) {
     console.error('catalogue fetch failed', err)
     return new Response('Store unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } })
   }
+  const { products, promotion } = list
   // An empty list is far likelier a store glitch than a store that sells
   // nothing; failing keeps the app on the list it already has.
   if (products.length === 0) {
     return new Response('Store returned no products', { status: 502, headers: { 'Cache-Control': 'no-store' } })
   }
   const body: CatalogueResponse = { version: 1, brand, fetchedAt: now.toISOString(), products }
+  if (promotion) body.promotion = promotion
   // Checkout needs products the store's order API knows; without any, the shop stays browse-only.
   if (options.checkout && products.some((p) => p.orderRef)) body.checkout = true
   return Response.json(body, {

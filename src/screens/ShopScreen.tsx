@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, FileCheck2, FlaskConical, MessageCircle, Package, Search, ShoppingCart } from 'lucide-react'
+import { ChevronRight, ExternalLink, FileCheck2, FlaskConical, MessageCircle, Package, Search, ShoppingCart, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -19,12 +19,17 @@ import { accountKey, loadPlacedOrder, type PlacedOrder } from '../lib/shop/check
 import { useOrderPaid } from '../lib/shop/useOrderPaid'
 import {
   categoriesOf,
+  currentDeal,
   descriptionFor,
   filterProducts,
   formatPrice,
   loadShopCatalogue,
+  productsNow,
+  textFor,
   useShopCatalogue,
+  type ShopDeal,
   type ShopProduct,
+  type ShopPromotion,
 } from '../lib/shop/catalogue'
 import { useStoreCustomer } from '../lib/store/session'
 import type { Locale } from '../lib/units'
@@ -69,7 +74,11 @@ export function ShopScreen() {
   const cartSource = useGlobalCart()
   const cart = cartSource.lines
 
-  const products = useMemo(() => (catalogue.status === 'ready' ? catalogue.products : []), [catalogue])
+  // When the Shop was opened: a deal that has ended by then isn't shown.
+  const [now] = useState(() => Date.now())
+  const promotion = catalogue.status === 'ready' ? catalogue.promotion : undefined
+  const deal = currentDeal(promotion, now)
+  const products = useMemo(() => (catalogue.status === 'ready' ? productsNow(catalogue.products, catalogue.promotion, now) : []), [catalogue, now])
   const categories = useMemo(() => categoriesOf(products), [products])
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -104,6 +113,8 @@ export function ShopScreen() {
       {view === 'products' && (
       <>
       {ownLastOrder && <LastOrderCard order={ownLastOrder} onOpen={() => setShownOrder(ownLastOrder)} />}
+
+      {deal && <DealBanner deal={deal} locale={locale} />}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="relative block sm:flex-1">
@@ -189,7 +200,7 @@ export function ShopScreen() {
         </div>
       )}
 
-      <ProductSheet product={open} locale={locale} canOrder={canOrder} onClose={() => setOpen(null)} />
+      <ProductSheet product={open} volumeTiers={promotion?.volumeTiers} locale={locale} canOrder={canOrder} onClose={() => setOpen(null)} />
       {canOrder && (
         <CheckoutSheet
           open={cartOpen}
@@ -246,6 +257,45 @@ function LastOrderCard({ order, onOpen }: { order: PlacedOrder; onOpen: () => vo
   )
 }
 
+/** The store's deal of the week, in its own words: the name, the headline, what each spend takes off, and when it ends. */
+function DealBanner({ deal, locale }: { deal: ShopDeal; locale: Locale }) {
+  const { t } = useTranslation()
+  const usd = (amount: number) => formatPrice({ currency: 'USD', amount }, locale)
+  const headline = textFor(deal.headline, locale)
+  const note = textFor(deal.note, locale)
+  return (
+    <section aria-labelledby="shop-deal" className="flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/10 p-4">
+      <div className="flex flex-col gap-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 id="shop-deal" className="flex items-center gap-1.5 text-sm font-semibold text-primary">
+            <Tag aria-hidden className="size-4 shrink-0" />
+            {textFor(deal.name, locale)}
+          </h2>
+          {deal.endsAt && (
+            <span className="text-xs font-semibold text-foreground">
+              {t('shop.dealEnds', { date: new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(deal.endsAt)) })}
+            </span>
+          )}
+        </div>
+        {headline && <p className="font-display text-lg font-bold leading-tight text-foreground">{headline}</p>}
+      </div>
+      {deal.spendTiers.length > 0 && (
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {deal.spendTiers.map((tier) => (
+            <li key={tier.minUsd} className="flex flex-col rounded-xl bg-card px-3 py-2">
+              <span className="text-xs text-muted-foreground">{t('shop.dealSpend', { amount: usd(tier.minUsd) })}</span>
+              <span className="font-display font-bold tabular-nums text-foreground">
+                {t('shop.dealOff', { amount: tier.offUsd ? usd(tier.offUsd) : `${tier.percent}%` })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {note && <p className="text-xs leading-snug text-muted-foreground">{note}</p>}
+    </section>
+  )
+}
+
 function ProductImage({ product, className }: { product: ShopProduct; className?: string }) {
   const [failed, setFailed] = useState(false)
   const src = product.thumbnailUrl ?? product.imageUrl
@@ -272,6 +322,9 @@ function PriceLine({ product, locale }: { product: ShopProduct; locale: Locale }
           <span className="sr-only">{t('shop.was')} </span>
           {formatPrice(product.regularPrice, locale)}
         </span>
+      )}
+      {product.lowPrice && (
+        <span className="basis-full text-xs font-semibold tabular-nums text-positive">{t('shop.asLowAs', { price: formatPrice(product.lowPrice, locale) })}</span>
       )}
       {product.altPrice && <span className="basis-full text-xs tabular-nums text-muted-foreground">{formatPrice(product.altPrice, locale)}</span>}
     </p>
@@ -306,11 +359,13 @@ function ProductCard({ product, locale, onOpen }: { product: ShopProduct; locale
 
 function ProductSheet({
   product,
+  volumeTiers,
   locale,
   canOrder,
   onClose,
 }: {
   product: ShopProduct | null
+  volumeTiers: ShopPromotion['volumeTiers']
   locale: Locale
   canOrder: boolean
   onClose: () => void
@@ -354,6 +409,12 @@ function ProductSheet({
               <ProductImage product={{ ...product, thumbnailUrl: undefined }} className="mx-auto aspect-square w-full max-w-64" />
               <div className="flex flex-col gap-1">
                 <PriceLine product={product} locale={locale} />
+                {/* Only where the store gives an "as low as" price: its BAC water is never discounted. */}
+                {product.lowPrice && volumeTiers && (
+                  <span className="text-xs text-muted-foreground">
+                    {volumeTiers.map((tier) => t('shop.volumeTier', { count: tier.minUnits, percent: tier.percent })).join(' · ')}
+                  </span>
+                )}
                 {product.inStock ? (
                   <span className="text-sm font-semibold text-positive">
                     {product.stock !== undefined && product.stock <= LOW_STOCK ? t('shop.lowStock', { count: product.stock }) : t('shop.inStock')}

@@ -3484,3 +3484,18 @@ says so. The user kept PCR's rule rather than asking PCR to stack the two.
 - The hint under the box now says the store checks the code and shows its saving in the total.
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only). Not clicked through in a
 browser.
+
+## The store's offers in the Shop (23 December 2026, on `staging`)
+
+Asked for by the user: discounts shown as the stores' sites show them. Only the store's own numbers are shown.
+- **Peptides CR's list** now has `data.promotion` (the deal with `headline`, `note`, `starts_at`/`ends_at`,
+  `spend_tiers`; and `volume_tiers`) and `as_low_as` on each size. On 23 December all 91 priced sizes matched: the
+  price per vial at 10 vials, with the better of the deal and the volume discount. BAC water has none.
+- **The Shop:** a deal banner above the search, only between its start and end; "As low as $105 / vial" under the
+  price on cards and the product sheet; the volume tiers on the sheet. One vial still costs the full price, so that
+  price isn't struck through. Once a cached list's deal is over, its "as low as" prices are left out too.
+- **USA Peptide Depot:** its sale prices were already struck through. Its cards say "As low as … at 10+", but its list has
+  no volume tiers to read (`bulk_pricing` is empty on 35 of 41 products and out of date on others), so nothing is shown.
+  `readPromotion` and `as_low_as` are read for UPD too: they show as soon as its list sends them in PCR's shape.
+Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only), and the PCR Shop at phone
+width in English and Spanish with PCR's live list.
