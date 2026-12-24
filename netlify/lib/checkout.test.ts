@@ -13,6 +13,7 @@ import {
   readStoreAnswer,
   readUpdQuote,
   startChargxPayment,
+  refusedLinkReason,
   startUpdCardPayment,
 } from './checkout.ts'
 
@@ -481,6 +482,16 @@ describe('readStoreAnswer (UPD)', () => {
     expect(readStoreAnswer(500, { error: 'boom' })).toEqual({ kind: 'unconfirmed' })
     expect(readStoreAnswer(200, { ok: true })).toEqual({ kind: 'unconfirmed' })
     expect(readStoreAnswer(200, null)).toEqual({ kind: 'unconfirmed' })
+  })
+})
+
+describe('refusedLinkReason', () => {
+  it('names the host or what is wrong, never the path, query or sign-in part', () => {
+    expect(refusedLinkReason('https://user:secret@pay.example.com/form/tok?token=abc')).toBe('https://pay.example.com')
+    expect(refusedLinkReason('/pay/tok')).toBe('not a full address')
+    expect(refusedLinkReason(undefined)).toBe('missing')
+    expect(refusedLinkReason({ url: 'x' })).toBe('not text (object)')
+    expect(refusedLinkReason('https://chargx.io/' + 'a'.repeat(1000))).toBe('too long (1018 characters)')
   })
 })
 

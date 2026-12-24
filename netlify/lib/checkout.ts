@@ -458,6 +458,22 @@ export function isAllowedPaymentUrl(value: unknown, brand: CatalogueBrand): valu
   }
 }
 
+/**
+ * Why a payment link was refused, for the log: at most the host it points to. Never its path or query, which can carry
+ * the payment's token.
+ */
+export function refusedLinkReason(value: unknown): string {
+  if (value === undefined || value === null || value === '') return 'missing'
+  if (typeof value !== 'string') return `not text (${typeof value})`
+  if (value.length > 1000) return `too long (${value.length} characters)`
+  try {
+    const url = new URL(value)
+    return `${url.protocol}//${url.host}`.slice(0, 120)
+  } catch {
+    return 'not a full address'
+  }
+}
+
 function money(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100_000_000 ? value : undefined
 }
@@ -715,7 +731,7 @@ export async function startUpdCardPayment(
       return undefined
     }
     if (isAllowedPaymentUrl(paymentUrl, 'upd')) return paymentUrl
-    console.error('orders: upd card payment link refused (missing, or not on the store or ChargX)')
+    console.error(`orders: upd card payment link refused: ${refusedLinkReason(paymentUrl)}`)
     return undefined
   } catch (err) {
     console.error('orders: upd card payment failed:', err instanceof Error ? err.name : 'error')
