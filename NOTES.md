@@ -3499,3 +3499,10 @@ Asked for by the user: discounts shown as the stores' sites show them. Only the 
   `readPromotion` and `as_low_as` are read for UPD too: they show as soon as its list sends them in PCR's shape.
 Checked: typecheck, lint, tests for both brands (the old `brands.test` failure on PCR only), and the PCR Shop at phone
 width in English and Spanish with PCR's live list.
+
+## UPD checkout: one line for the deal (24 December 2026, on `staging`)
+
+UPD's quote splits a winning deal in two: `volumeDiscount`, then `dealSaving`, the extra on top of it. Ten vials at $79
+showed "Volume discount -$158" and "Christmas -$42". The store gives one or the other, never both, so when there is a
+`dealSaving` the app now shows their sum as the deal's line (-$200). With none, the volume discount shows alone. The
+total is unchanged (`totalUsd`).

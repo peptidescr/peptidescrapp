@@ -589,7 +589,7 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
     ...over,
   })
 
-  it('shows each line when they add up to totalUsd: volume, the deal by name, the promo code, points, card fee', () => {
+  it('shows each line when they add up to totalUsd: the deal by name, the promo code, points, card fee', () => {
     expect(readUpdQuote(200, quote())).toEqual({
       kind: 'quoted',
       totals: {
@@ -597,8 +597,7 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
         total: 248.5,
         goods: 300,
         discounts: [
-          { kind: 'volume', amount: 30 },
-          { kind: 'deal', amount: 10, name: 'Holiday Deal' },
+          { kind: 'deal', amount: 40, name: 'Holiday Deal' },
           { kind: 'promo', amount: 5, name: 'SAVE5' },
         ],
         discount: 9,
@@ -607,6 +606,15 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
         rewards: { pointsUsed: 300, pointsValueUsd: 9 },
       },
     })
+  })
+
+  it('shows one line for the discount that won: the deal in full, or the volume discount', () => {
+    // 10 vials at $79 on staging, 24 December 2026: 20% volume is $158, the deal's $200 is $42 more.
+    const base = { subtotal: 790, volumeDiscount: 158, promoDiscount: 0, rewardsDiscount: 0, cardFee: 0 }
+    const deal = readUpdQuote(200, quote({ ...base, dealSaving: 42, deal: 'Christmas' }, { totalUsd: 590 }))
+    expect(deal.kind === 'quoted' && deal.totals.discounts).toEqual([{ kind: 'deal', amount: 200, name: 'Christmas' }])
+    const volume = readUpdQuote(200, quote({ ...base, dealSaving: 0, deal: null }, { totalUsd: 632 }))
+    expect(volume.kind === 'quoted' && volume.totals.discounts).toEqual([{ kind: 'volume', amount: 158 }])
   })
 
   it('always shows totalUsd as the total, leaving out lines that don’t add up to it (a big cart’s dealSaving)', () => {
