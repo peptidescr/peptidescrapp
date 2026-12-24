@@ -441,13 +441,18 @@ export type StoreAnswer =
 
 const ORDER_NUMBER = /^[A-Za-z0-9-]{3,40}$/
 
-/** Where UPD's live card links point since December 2026 (seen 24 December in its card route's answer). This host only. */
-const UPD_CARD_HOST = 'dashboard.givver.cards'
+/**
+ * Givver, where UPD's live card links point (its developer, 24 December 2026: allow givver.cards and its subdomains, as
+ * the payment company chooses the address; ChargX stays for bank transfers).
+ */
+function isGivverHost(hostname: string): boolean {
+  return hostname === 'givver.cards' || hostname.endsWith('.givver.cards')
+}
 
 /** Where a payment link may point: the store's own sites, its card page, or ChargX's. Anything else is dropped. */
 const PAYMENT_HOSTS: Record<CatalogueBrand, readonly string[]> = {
   pcr: ['catalog.peptidescostarica.net', 'peptidescostarica.net', 'www.peptidescostarica.net'],
-  upd: ['www.usapeptidedepot.com', 'usapeptidedepot.com', UPD_CARD_HOST],
+  upd: ['www.usapeptidedepot.com', 'usapeptidedepot.com'],
 }
 
 export function isAllowedPaymentUrl(value: unknown, brand: CatalogueBrand): value is string {
@@ -455,6 +460,7 @@ export function isAllowedPaymentUrl(value: unknown, brand: CatalogueBrand): valu
   try {
     const url = new URL(value)
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return false
+    if (brand === 'upd' && isGivverHost(url.hostname)) return true
     return PAYMENT_HOSTS[brand].includes(url.hostname) || url.hostname === 'chargx.io' || url.hostname.endsWith('.chargx.io')
   } catch {
     return false
@@ -838,11 +844,11 @@ export type OrderResponseBody =
 
 /**
  * Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. Not
- * one taken on UPD_CARD_HOST: our webhook is on UPD's ChargX store, and whether it hears of those payments isn't known.
+ * one taken by Givver: our webhook is on UPD's ChargX store, and whether it hears of those payments isn't known.
  */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
   if (method !== 'card' || !paymentUrl || !env.CHARGX_WEBHOOK_SECRET) return undefined
-  return new URL(paymentUrl).hostname === UPD_CARD_HOST ? undefined : true
+  return isGivverHost(new URL(paymentUrl).hostname) ? undefined : true
 }
 
 function reply(body: OrderResponseBody, status: number): Response {
