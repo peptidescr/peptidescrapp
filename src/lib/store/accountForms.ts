@@ -24,6 +24,7 @@
  */
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN } from './session'
+import { isRecord } from '../untrusted'
 
 export const TURNSTILE_SITE_KEY: string = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim()
 
@@ -83,10 +84,6 @@ export function formProblemKey(result: Extract<FormResult, { ok: false }>): stri
   if (result.code === 'bot_check') return 'signIn.problem.captcha'
   if (result.code === 'rate_limited') return 'signIn.problem.busy'
   return undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** UPD's message, trimmed and capped; undefined when there's none. */

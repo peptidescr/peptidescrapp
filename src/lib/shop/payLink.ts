@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { storeAccessToken } from '../store/session'
+import { isRecord } from '../untrusted'
 
 type PayLinkState =
   | { status: 'loading' }
@@ -15,10 +16,6 @@ type PayLinkState =
   | { status: 'signedOut' }
   /** No answer (offline, PCR down): worth another try. */
   | { status: 'failed' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** Reads /api/orders/pay's answer (PayLinkReply). */
 export function readPayLinkReply(body: unknown): PayLinkState {

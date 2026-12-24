@@ -23,6 +23,8 @@
 import type { FetchLike } from './catalogue.ts'
 import { customerToken } from './checkout.ts'
 import { PCR_API } from './pcrOrders.ts'
+import { isRecord, withoutMarkup } from '../../src/lib/untrusted.ts'
+import { payload, sameOrigin } from './storeAnswers.ts'
 
 const PAY_URL = `${PCR_API}/api/orders/pay`
 const TIMEOUT_MS = 10_000
@@ -35,18 +37,8 @@ type PayLinkReply =
   | { ok: false; error: 'refused'; code?: string; message?: string }
   | { ok: false; error: 'invalid' | 'unauthorized' | 'unavailable' | 'failed' }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function payload(body: unknown): Record<string, unknown> {
-  if (!isRecord(body)) return {}
-  return isRecord(body.data) ? body.data : body
-}
-
 function clean(value: unknown): string | undefined {
-  // eslint-disable-next-line no-control-regex
-  return typeof value === 'string' && value.trim() ? value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 400) : undefined
+  return typeof value === 'string' && value.trim() ? withoutMarkup(value).trim().slice(0, 400) : undefined
 }
 
 /** PCR's message for the customer in `lang`, from whichever layout it uses (see the header); the other language if that's all there is. */
@@ -118,16 +110,6 @@ export async function fetchPcrPayLink(fetchFn: FetchLike, token: string, orderNu
 
 function reply(body: PayLinkReply, status: number): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
-}
-
-function sameOrigin(req: Request): boolean {
-  const origin = req.headers.get('origin')
-  if (!origin) return false
-  try {
-    return origin === new URL(req.url).origin
-  } catch {
-    return false
-  }
 }
 
 /** /api/orders/pay: `{ orderNumber, lang }` with the customer's Bearer token → a fresh link, or PCR's reason. */

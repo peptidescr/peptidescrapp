@@ -1,9 +1,8 @@
 import { addDays, parseISO, set } from 'date-fns'
-import { toIsoDate } from './dates'
+import { DATE_NOTICE_DAYS, toIsoDate } from './dates'
 import type { DoseLog, Protocol, Vial } from './db'
 import { contextOf, loggedTimesFor } from './homeData'
 import { findUnloggedInRange } from './schedule'
-import { DATE_NOTICE_DAYS } from './vials'
 
 /** How far ahead reminders are uploaded. Each app open refreshes this, so it's a ceiling on "days away from the app", not a schedule length. */
 export const PUSH_HORIZON_DAYS = 45

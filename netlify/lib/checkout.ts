@@ -45,6 +45,8 @@
 import { ordersAllowed, type AppEnvironment } from '../../src/lib/environment.ts'
 import type { CatalogueBrand, FetchLike, StorePrice } from './catalogue.ts'
 import { placePcrOrder, quotePcrOrder } from './pcrOrders.ts'
+import { isRecord, withoutMarkup } from '../../src/lib/untrusted.ts'
+import { money, readRewardsApplied, REWARD_ID } from './storeAnswers.ts'
 
 // ---------------------------------------------------------------------------
 // Settings: is checkout on for this site, and with which credentials?
@@ -125,7 +127,6 @@ export interface Redeem {
 /** The most credit a customer can apply to one order; a sanity bound, not a rule. */
 const MAX_CREDIT_USD = 10_000
 const MAX_REDEEM_POINTS = 10_000_000
-const REWARD_ID = /^[a-z0-9_-]{1,40}$/
 /** UPD's website keeps referral codes of 4–32 letters, digits and dashes. */
 const REF_CODE = /^[A-Za-z0-9-]{4,32}$/
 
@@ -181,15 +182,10 @@ export function customerToken(header: string | null): string | undefined {
 }
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** Trimmed text with control characters and angle brackets taken out; undefined when empty or over `max`. */
 function field(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined
-  // eslint-disable-next-line no-control-regex
-  const clean = value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()
+  const clean = withoutMarkup(value).replace(/\s+/g, ' ').trim()
   return clean && clean.length <= max ? clean : undefined
 }
 
@@ -390,7 +386,7 @@ export function buildStoreRequest(request: CheckoutRequest, token?: string, now:
 }
 
 /** What UPD applied from the customer's rewards (`order.rewards`), as far as the app needs to show it. */
-interface RewardsApplied {
+export interface RewardsApplied {
   /** Points spent as money off (`points`), and what they took off (`pointsValue`). */
   pointsUsed?: number
   pointsValueUsd?: number
@@ -483,38 +479,8 @@ export function refusedLinkReason(value: unknown): string {
   }
 }
 
-function money(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100_000_000 ? value : undefined
-}
-
 function customerMessage(value: unknown): string | undefined {
   return field(value, 300)
-}
-
-/**
- * UPD's `order.rewards` breakdown, by the names in its developer's sample (20 November 2026): `tierDiscount`,
- * `freeDeliveryBy` ("tier", "points" or null), `rewards` (ids), `rewardPoints`, `points`, `pointsValue`,
- * `creditUsd`. Null for a guest. Undefined when nothing was applied.
- */
-export function readRewardsApplied(value: unknown): RewardsApplied | undefined {
-  if (!isRecord(value)) return undefined
-  const applied: RewardsApplied = {}
-  const points = money(value.points)
-  if (points) applied.pointsUsed = Math.round(points)
-  const pointsValue = money(value.pointsValue)
-  if (pointsValue) applied.pointsValueUsd = pointsValue
-  const credit = money(value.creditUsd)
-  if (credit) applied.creditUsd = credit
-  const tier = money(value.tierDiscount)
-  if (tier) applied.tierDiscountUsd = tier
-  if (Array.isArray(value.rewards)) {
-    const ids = value.rewards.filter((id): id is string => typeof id === 'string' && REWARD_ID.test(id))
-    if (ids.length > 0) applied.rewards = ids.slice(0, 10)
-  }
-  const rewardPoints = money(value.rewardPoints)
-  if (rewardPoints) applied.rewardPoints = Math.round(rewardPoints)
-  if (value.freeDeliveryBy === 'tier' || value.freeDeliveryBy === 'points') applied.freeDeliveryBy = value.freeDeliveryBy
-  return Object.keys(applied).length > 0 ? applied : undefined
 }
 
 /**

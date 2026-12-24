@@ -16,6 +16,7 @@
  */
 import { addDays, differenceInCalendarDays, parseISO, startOfDay } from 'date-fns'
 import { getCompoundById } from '../content/compounds'
+import { DATE_NOTICE_DAYS } from './dates'
 import { db, type DoseLog, type Protocol, type Vial } from './db'
 import { contextOf, loggedTimesFor } from './homeData'
 import { requestPushSync } from './push'
@@ -27,8 +28,6 @@ import { microgramsFromMass, milliIUFromIU, type MassUnit } from './units'
 const LOW_STOCK_DOSES = 3
 /** …or when its last dose falls within this many days. */
 const LOW_STOCK_DAYS = 7
-/** Discard-by and printed-expiry dates are flagged this many days ahead. */
-export const DATE_NOTICE_DAYS = 3
 /** How far ahead the run-out projection looks before giving up (a vial lasting longer isn't "low"). */
 const RUN_OUT_HORIZON_DAYS = 366
 

@@ -7,7 +7,7 @@
  *
  * Everything here works in the device's local time (plain `Date`, which JS
  * always interprets/formats in local time) — there's no server and no
- * multi-timezone data, so there's nothing for date-fns-tz to convert between.
+ * multi-timezone data, so there's nothing to convert between.
  * A dosing schedule is about the user's own day/night cycle wherever their
  * phone currently is, not a fixed Costa Rica clock.
  */

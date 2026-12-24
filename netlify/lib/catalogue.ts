@@ -13,6 +13,7 @@
  * The response carries no customer data in either direction — it's the same
  * public product list for everyone, so it's cached at Netlify's edge.
  */
+import { httpsUrl, isRecord } from '../../src/lib/untrusted.ts'
 
 export type CatalogueBrand = 'pcr' | 'upd'
 
@@ -173,19 +174,6 @@ function setPrices(product: StoreProduct, currency: StoreCurrency, now: number |
   if (now === undefined) return
   product.price = { currency, amount: now }
   if (regular !== undefined && regular > now) product.regularPrice = { currency, amount: regular }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 500) return undefined
-  try {
-    return new URL(value).protocol === 'https:' ? value : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /**

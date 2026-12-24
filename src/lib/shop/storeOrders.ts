@@ -36,6 +36,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
+import { isRecord, withoutMarkup } from '../untrusted'
 
 interface StoreOrderItem {
   name: string
@@ -72,15 +73,10 @@ const MAX_ITEMS = 50
 
 type Rec = Record<string, unknown>
 
-function isRecord(value: unknown): value is Rec {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function text(record: Rec, keys: string[], max = 120): string | undefined {
   for (const key of keys) {
     const v = record[key]
-    // eslint-disable-next-line no-control-regex
-    if (typeof v === 'string' && v.trim()) return v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+    if (typeof v === 'string' && v.trim()) return withoutMarkup(v).replace(/\s+/g, ' ').trim().slice(0, max)
   }
   return undefined
 }

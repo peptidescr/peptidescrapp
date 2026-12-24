@@ -11,6 +11,7 @@ import type { BrandId } from '../../brand'
 import type { Locale } from '../units'
 import { readLines, type CartLine } from './cart'
 import type { ShopCurrency } from './catalogue'
+import { isRecord } from '../untrusted'
 
 export type PaymentMethod = 'card' | 'sinpe' | 'bank_transfer' | 'whatsapp'
 const METHODS: readonly PaymentMethod[] = ['card', 'sinpe', 'bank_transfer', 'whatsapp']
@@ -147,10 +148,6 @@ type OrderResult =
   | { kind: 'notSent' }
   /** The store didn't accept the customer's sign-in (expired): no order exists; refresh it and send again. */
   | { kind: 'unauthorized' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readTotals(value: unknown): OrderTotals | undefined {
   if (!isRecord(value) || (value.currency !== 'USD' && value.currency !== 'CRC') || typeof value.total !== 'number') return undefined

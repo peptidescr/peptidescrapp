@@ -27,6 +27,7 @@ import { getBrand } from '../../src/brand/brands.ts'
 import type { CatalogueBrand } from './catalogue.ts'
 import { isGone, type KeyValueStore, type ScheduleStore, type SubscriberStore } from './pushHandlers.ts'
 import { parseSubscription, type PushLang, type PushSubscriptionData } from './pushLogic.ts'
+import { sameOrigin } from './storeAnswers.ts'
 
 /** Phones show about this much of a title before cutting it off. */
 const MAX_TITLE = 65
@@ -239,16 +240,6 @@ async function adoptReminderPhones(subscribers: SubscriberStore, schedules: Sche
     )
   }
   return adopted
-}
-
-function sameOrigin(req: Request): boolean {
-  const origin = req.headers.get('origin')
-  if (!origin) return false
-  try {
-    return origin === new URL(req.url).origin
-  } catch {
-    return false
-  }
 }
 
 /**

@@ -35,6 +35,7 @@ import {
 import { STORE_ALIASES } from '../content/storeAliases'
 import { db } from './db'
 import { sanitizeText } from './sanitize'
+import { httpsUrl, isRecord } from './untrusted'
 
 /** Mirrors netlify/lib/catalogue.ts's StoreProduct — the app and functions are separate builds. */
 export interface StoreProduct {
@@ -56,23 +57,10 @@ const REFRESH_AFTER_MS = 60 * 60 * 1000
 // Response validation
 // ---------------------------------------------------------------------------
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function cleanText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const text = sanitizeText(value, MAX_TEXT).trim()
   return text || undefined
-}
-
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 500) return undefined
-  try {
-    return new URL(value).protocol === 'https:' ? value : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /**
