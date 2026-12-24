@@ -3519,3 +3519,28 @@ ChargX; they will say before changing payment company.
   the app says the receipt comes by email.
 - Website payments arrive there too: only their order number and time are kept, and nothing asks about them.
 A refused link's log line now gives its host (never its path or query).
+
+## Code clean-up and checks before going live (24 December 2026)
+
+Asked for: best practices, no dead code, efficient code, and rules that keep bugs off the live apps. No change to how
+orders, prices or payments work; every screen was compared before and after, pixel for pixel, on both brands.
+
+- **Removed:** about 40 unused or test-only functions, 4 files, 4 strings and 4 packages. `export` only where another file
+  uses the name.
+- **Shared:** `src/lib/untrusted.ts` (checks for outside data, app and functions) and `netlify/lib/storeAnswers.ts`. The import
+  loops left are types only, gone from the build. `toIsoDate` stays in two places on purpose: only one throws on a bad date.
+- **Splash:** `BootSplash` is used again while settings load. A merge on 26 October had dropped it, so the app flashed blank.
+- **Crash screen:** `ErrorBoundary`: a message and Reload instead of an empty page.
+- **Screens load on demand** (`lazyScreen`), except Home and Today; the rest load 1.5 seconds after the app opens. A file gone
+  after an update reloads the app once (`reloadOnce`), then the crash screen, never a loop. The start is about 23% smaller
+  (UPD: 348 KB to 267 KB compressed).
+- **Rules:** lint now fails on a forgotten `await`, an unhandled `switch` case, `any` and `==`.
+- **Headers** (`netlify.toml`): only our own pages may show the app in a frame. If a store ever wants to embed the app in its
+  website, `frame-ancestors` must name that site.
+- **Browser tests** (`e2e/`): both built apps, signed in with a made-up session, `STORE_CHECKOUT_MOCK=offline`, every other site
+  blocked. No real store is reached.
+- **GitHub** (`.github/workflows/checks.yml`): the same checks on every pull request. `npm run check` runs them here.
+- **Local builds:** `.env` can set `VITE_BRAND`, which wins over `--mode`. Set `VITE_BRAND` in the shell to be sure which app is
+  built.
+- **Left as they are:** the large files (the checkout sheet, the protocols screen, the order function). Development tools
+  have known vulnerabilities (`npm audit`); what customers download has none (`npm audit --omit=dev`).

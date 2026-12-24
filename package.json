@@ -10,11 +10,12 @@
     "build": "tsc -b && vite build",
     "build:pcr": "tsc -b && vite build --mode pcr",
     "build:upd": "tsc -b && vite build --mode upd",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0 --report-unused-disable-directives",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "check": "node scripts/check.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

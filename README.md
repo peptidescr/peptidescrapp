@@ -25,10 +25,23 @@ npm run dev:upd   # or dev:pcr  (plain `npm run dev` = upd)
 ## Test / typecheck / lint
 
 ```sh
+npm run check   # everything below, for both apps
+
 npm test
 npx tsc -b
 npm run lint
+npm run test:e2e   # opens both built apps in a browser; first time: npx playwright install chromium
 ```
+
+## Before you merge
+
+Work goes to `staging`, then to `main` by pull request, and `main` is what both live apps publish. GitHub runs the same
+checks on every pull request (`.github/workflows/checks.yml`): merge only when **checks** is green. They never reach a
+real store, so they can't notice a store or a payment company changing something on its side: after a change to
+checkout, place one agreed test order.
+
+If **injected-code** fails, don't open, lint or run the file it names: put back the last clean version of it from
+GitHub's website first.
 
 ## Build
 

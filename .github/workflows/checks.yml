@@ -1,0 +1,75 @@
+# Runs on every pull request and every push to staging. `main` only accepts a pull request once "checks" passes.
+# No secrets, read-only access, and actions pinned to exact commits: nothing here can publish or change anything.
+name: checks
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Hidden code was injected into eslint.config.js several times in 2026; it runs as soon as a tool loads the file.
+  # So this looks before anything is installed or run: for its known marks, and for very long lines, where it hid.
+  injected-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for injected code in the files that run on their own
+        run: |
+          files=$(git ls-files '*.config.*' '*.mjs' '*.cjs' '*.js' package.json)
+          if grep -lE 'global\.o ?=|_\$_[0-9a-f]{4}|createRequire' $files; then
+            echo "::error::Injected code found in the files above. Do not run, lint or open them. See README.md."
+            exit 1
+          fi
+          if ! awk 'length($0) > 400 { print FILENAME ":" FNR ": " length($0) " characters"; found = 1 } END { exit found }' $files; then
+            echo "::error::A very long line, which is how injected code was hidden before. Check it without running it."
+            exit 1
+          fi
+
+  app:
+    needs: injected-code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [upd, pcr]
+    env:
+      VITE_BRAND: ${{ matrix.brand }}
+      BROWSER_TEST_BRAND: ${{ matrix.brand }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      # Packages' own install scripts never run: nothing here needs them.
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e
+
+  # The one name `main` requires, so the jobs above can change without changing GitHub's settings.
+  checks:
+    if: always()
+    needs: [injected-code, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything above passed
+        run: '[ "${{ needs.injected-code.result }}" = success ] && [ "${{ needs.app.result }}" = success ]'
