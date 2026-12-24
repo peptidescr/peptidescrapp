@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BRAND } from './index'
 import { getBrand, PCR_BRAND, UPD_BRAND } from './brands'
 import i18n from '../i18n'
 
@@ -40,8 +41,7 @@ describe('brand configs', () => {
 describe('i18n brand name', () => {
   it('fills {{appName}} in every string from the build brand', async () => {
     await i18n.changeLanguage('en')
-    // The test build is the default brand (upd).
-    expect(i18n.t('onboarding.install.title')).toBe('Install USA Peptide Depot')
+    expect(i18n.t('onboarding.install.title')).toBe(`Install ${BRAND.appName}`)
     expect(i18n.t('onboarding.install.title')).not.toContain('{{')
   })
 })
