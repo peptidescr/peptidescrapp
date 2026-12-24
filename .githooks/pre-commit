@@ -1,0 +1,3 @@
+#!/bin/sh
+# Before every commit: types, lint and tests for both apps. A failure stops the commit.
+exec "$(dirname "$0")/run" --quick

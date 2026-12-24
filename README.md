@@ -35,10 +35,19 @@ npm run test:e2e   # opens both built apps in a browser; first time: npx playwri
 
 ## Before you merge
 
-Work goes to `staging`, then to `main` by pull request, and `main` is what both live apps publish. GitHub runs the same
-checks on every pull request (`.github/workflows/checks.yml`): merge only when **checks** is green. They never reach a
-real store, so they can't notice a store or a payment company changing something on its side: after a change to
-checkout, place one agreed test order.
+Work goes to `staging`, then to `main` by pull request, and `main` is what both live apps publish. The same checks run at
+every step, whoever made the change, and a failure stops it:
+
+1. **Commit:** types, lint and tests for both apps (`.githooks/pre-commit`, about 40 seconds).
+2. **Push:** all of that, then both built apps in a browser (`.githooks/pre-push`, about a minute).
+3. **Pull request to `main`:** GitHub runs everything again on a clean machine (`.github/workflows/checks.yml`) and refuses
+   the merge until **checks** is green. Nobody can push to `main` directly.
+
+`npm install` switches the first two on. `--no-verify` skips them, but nothing skips the third. If the repo goes private,
+GitHub needs a paid plan to keep refusing merges.
+
+The checks never reach a real store, so they can't notice a store or a payment company changing something on its side:
+after a change to checkout, place one agreed test order.
 
 ## Build
 

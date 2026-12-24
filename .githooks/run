@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs the checks for a git hook: `run` is everything, `run --quick` leaves out the builds and browser tests.
+# Git's own variables would point the checks at the wrong place, and some apps start git without Node on the path.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+command -v node >/dev/null 2>&1 || PATH="$PATH:/c/Program Files/nodejs"
+export PATH
+if [ -n "$(git status --porcelain | grep -v '^[MADR]  ')" ]; then
+  echo "Note: some files here aren't committed. They are part of this check, but not of what you commit or push."
+fi
+exec node scripts/check.mjs "$@"

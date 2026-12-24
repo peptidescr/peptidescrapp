@@ -7,6 +7,9 @@ applies before a change. `NOTES.md` is a long dated log: search it, don't read i
 ## Check your work
 
 - `npm run check`: types, lint, tests for both brands, then both built apps in a browser. About a minute.
+- Git runs the checks itself: the quick ones on commit, all of them on push. Never use `--no-verify`, and never loosen, skip or
+  delete a test to get past them.
+- A bug fix comes with a test that fails without the fix.
 - After any change a customer could notice, use the `verify` skill as well.
 - One brand's tests: `VITE_BRAND=pcr npx vitest run`. On Windows run it from `D:/code/peptidescr`, upper-case D.
 - Set `VITE_BRAND` to choose the brand. `--mode pcr` alone is not enough: a local `.env` overrides it without a word, and
