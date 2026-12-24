@@ -15,6 +15,11 @@
     "hour": "Hour",
     "minute": "Minute"
   },
+  "crash": {
+    "title": "Something went wrong",
+    "body": "Reload the app to carry on. Everything you saved on this phone is still here.",
+    "reload": "Reload"
+  },
   "nav": {
     "home": "Home",
     "protocols": "Protocols",

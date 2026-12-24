@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './i18n'
 import './index.css'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { startCustomCompoundSync } from './lib/customCompounds'
 import { startStoreCompoundSync } from './lib/storeCatalogue'
 import { captureReferral } from './lib/store/referral'
@@ -17,6 +18,8 @@ startStoreCompoundSync()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

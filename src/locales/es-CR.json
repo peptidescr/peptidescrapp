@@ -15,6 +15,11 @@
     "hour": "Hora",
     "minute": "Minuto"
   },
+  "crash": {
+    "title": "Algo salió mal",
+    "body": "Recargá la app para continuar. Todo lo que guardaste en este teléfono sigue aquí.",
+    "reload": "Recargar"
+  },
   "nav": {
     "home": "Inicio",
     "protocols": "Protocolos",
