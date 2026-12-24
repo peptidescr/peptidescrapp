@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   categoriesOf,
+  currentDeal,
   descriptionFor,
   filterProducts,
   findBacWater,
   formatPrice,
   loadShopCatalogue,
+  parsePromotion,
   parseShopProducts,
+  productsNow,
+  textFor,
   type ShopProduct,
 } from './catalogue'
 
@@ -130,5 +134,44 @@ describe('findBacWater', () => {
       p('Bac Water 1ml', { orderRef: undefined, price: { currency: 'USD', amount: 1 } }),
     ])
     expect(found?.name).toBe('Bacteriostatic Water 3ml')
+  })
+})
+
+describe('offers', () => {
+  const promotion = parsePromotion({
+    promotion: {
+      deal: { name: { en: 'Deal of the Week' }, startsAt: '2026-12-21T06:00:00Z', endsAt: '2026-12-28T05:59:59Z', spendTiers: [{ minUsd: 200, offUsd: 20 }, { minUsd: 'x', offUsd: 1 }, { minUsd: 300 }] },
+      volumeTiers: [{ minUnits: 5, percent: 15 }, { minUnits: 5, percent: 900 }],
+    },
+  })
+  const products = parseShopProducts(
+    response([
+      { name: 'A', slug: 'a', inStock: true, price: { currency: 'USD', amount: 145 }, lowPrice: { currency: 'USD', amount: 105 } },
+      { name: 'B', slug: 'b', inStock: true, price: { currency: 'USD', amount: 20 }, lowPrice: { currency: 'USD', amount: 25 } },
+    ]),
+    'upd',
+  )!
+
+  it('keeps only well-formed tiers, and a low price only below the price', () => {
+    expect(promotion?.deal?.spendTiers).toEqual([{ minUsd: 200, offUsd: 20 }])
+    expect(promotion?.volumeTiers).toEqual([{ minUnits: 5, percent: 15 }])
+    expect(products.map((p) => p.lowPrice?.amount)).toEqual([105, undefined])
+    expect(parsePromotion({})).toBeUndefined()
+  })
+
+  it('shows the deal and the prices counting it in only while it runs', () => {
+    const during = Date.parse('2026-12-23T12:00:00Z')
+    const after = Date.parse('2026-12-28T06:00:00Z')
+    expect(currentDeal(promotion, during)?.name.en).toBe('Deal of the Week')
+    expect(currentDeal(promotion, Date.parse('2026-12-20T00:00:00Z'))).toBeUndefined()
+    expect(currentDeal(promotion, after)).toBeUndefined()
+    expect(productsNow(products, promotion, during)[0]!.lowPrice?.amount).toBe(105)
+    expect(productsNow(products, promotion, after)[0]!.lowPrice).toBeUndefined()
+    expect(productsNow(products, { volumeTiers: [{ minUnits: 5, percent: 15 }] }, after)[0]!.lowPrice?.amount).toBe(105)
+  })
+
+  it('falls back to the other language', () => {
+    expect(textFor({ en: 'Deal' }, 'es-CR')).toBe('Deal')
+    expect(textFor({ en: 'Deal', es: 'Oferta' }, 'es-CR')).toBe('Oferta')
   })
 })

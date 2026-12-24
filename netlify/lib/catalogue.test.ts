@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   decodeStoreText,
-  fetchPcrProducts,
-  fetchUpdProducts,
+  fetchPcrList,
+  fetchUpdList,
   fromUpdProduct,
   fromPcrProduct,
   handleCatalogueRequest,
@@ -167,21 +167,21 @@ describe('shop fields', () => {
 describe('fetchers', () => {
   it('reads the PCR endpoint, one product per size', async () => {
     const urls: string[] = []
-    const products = await fetchPcrProducts(async (url) => (urls.push(url), json(pcrFixture)))
+    const { products } = await fetchPcrList(async (url) => (urls.push(url), json(pcrFixture)))
     expect(urls).toEqual(['https://peptidescostarica.net/api/products/'])
     expect(products).toHaveLength(7 + 1 + 1 + 2)
   })
 
   it('reads the UPD endpoint', async () => {
-    const products = await fetchUpdProducts(async () => json(updFixture))
+    const { products } = await fetchUpdList(async () => json(updFixture))
     expect(products.map((p) => p.slug)).toContain('glp3-10mg')
     expect(products).toHaveLength(7)
   })
 
   it('throws on an unexpected shape or a failed request', async () => {
-    await expect(fetchUpdProducts(async () => json({ products: [] }))).rejects.toThrow()
-    await expect(fetchPcrProducts(async () => new Response('nope', { status: 500 }))).rejects.toThrow()
-    await expect(fetchPcrProducts(async () => json([]))).rejects.toThrow()
+    await expect(fetchUpdList(async () => json({ products: [] }))).rejects.toThrow()
+    await expect(fetchPcrList(async () => new Response('nope', { status: 500 }))).rejects.toThrow()
+    await expect(fetchPcrList(async () => json([]))).rejects.toThrow()
   })
 })
 
@@ -220,5 +220,57 @@ describe('checkout on the catalogue', () => {
     expect(body.products.every((p) => p.orderRef === p.slug)).toBe(true)
     const upd = await handleCatalogueRequest('upd', async () => json(updFixture), new Date())
     expect(((await upd.json()) as CatalogueResponse).checkout).toBeUndefined()
+  })
+})
+
+describe('the store\'s offers', () => {
+  // Peptides CR's shape on 23 December 2026.
+  const promotion = {
+    deal: {
+      name_en: 'Deal of the Week',
+      name_es: 'Oferta de la semana',
+      headline_en: 'Up to $400 off your order',
+      headline_es: 'Hasta $400 de descuento en tu pedido',
+      note_en: 'Not combined with volume pricing.',
+      starts_at: '2026-12-21T06:00:15.962+00:00',
+      ends_at: '2026-12-28T05:59:59.999+00:00',
+      spend_tiers: [
+        { min_total_usd: 400, discount_usd: 100, discount_pct: 0 },
+        { min_total_usd: 200, discount_usd: 20, discount_pct: 0 },
+        { min_total_usd: 900, discount_usd: 0, discount_pct: 25 },
+        { min_total_usd: 0, discount_usd: 5 },
+        { min_total_usd: 50, discount_usd: 0, discount_pct: 0 },
+      ],
+    },
+    volume_tiers: [{ min_units: 5, discount_pct: 15 }, { min_units: 10, discount_pct: 20 }, { min_units: 0, discount_pct: 5 }],
+  }
+  const product = (sizes: unknown[]) => ({ name: 'Dermorphin', slug: 'dermorphin', in_stock: true, price: 145, sizes })
+
+  it('reads the deal, its spend tiers in order, and the volume tiers', async () => {
+    const res = await handleCatalogueRequest('pcr', async () => json({ data: { products: [product([{ size: '5 mg', price: 145, as_low_as: 105 }])], promotion } }))
+    const body = (await res.json()) as CatalogueResponse
+    expect(body.promotion).toEqual({
+      deal: {
+        name: { en: 'Deal of the Week', es: 'Oferta de la semana' },
+        headline: { en: 'Up to $400 off your order', es: 'Hasta $400 de descuento en tu pedido' },
+        note: { en: 'Not combined with volume pricing.' },
+        startsAt: '2026-12-21T06:00:15.962Z',
+        endsAt: '2026-12-28T05:59:59.999Z',
+        spendTiers: [{ minUsd: 200, offUsd: 20 }, { minUsd: 400, offUsd: 100 }, { minUsd: 900, percent: 25 }],
+      },
+      volumeTiers: [{ minUnits: 5, percent: 15 }, { minUnits: 10, percent: 20 }],
+    })
+    expect(body.products[0]).toMatchObject({ price: { amount: 145 }, lowPrice: { currency: 'USD', amount: 105 } })
+    expect(body.products[0]).not.toHaveProperty('regularPrice')
+  })
+
+  it('gives each size its own "as low as" price, and none when it saves nothing', () => {
+    const sizes = fromPcrProduct(product([{ size: '5 mg', price: 145, as_low_as: 105 }, { size: '10 mg', price: 200, as_low_as: 200 }, { size: '20 mg', price: 300 }]))
+    expect(sizes.map((p) => p.lowPrice?.amount)).toEqual([105, undefined, undefined])
+  })
+
+  it('says nothing when the store sends no offers', async () => {
+    const body = (await (await handleCatalogueRequest('upd', async () => json(updFixture))).json()) as CatalogueResponse
+    expect(body).not.toHaveProperty('promotion')
   })
 })

@@ -585,7 +585,9 @@ function dealName(value: unknown): string | undefined {
  *
  * `totalUsd` is always the total ("on big carts dealSaving can look odd (it's the extra saving on top of the volume
  * discount), so always show totalUsd as the final price"). The lines are shown only when they add up to it;
- * otherwise only shipping, points and credit, and the total. A reply that isn't marked `dryRun` is no quote (and is
+ * otherwise only shipping, points and credit, and the total. The store gives the deal or the volume discount, whichever
+ * saves more, never both, so a `dealSaving` means the deal won: the two amounts together are the deal's full discount,
+ * shown as one line. A reply that isn't marked `dryRun` is no quote (and is
  * logged: it could mean an order was placed).
  */
 export function readUpdQuote(status: number, body: unknown): UpdQuote {
@@ -612,12 +614,11 @@ export function readUpdQuote(status: number, body: unknown): UpdQuote {
   if (goods === undefined) return { kind: 'quoted', totals }
   const discounts: OrderDiscount[] = []
   const volume = money(p.volumeDiscount)
-  if (volume) discounts.push({ kind: 'volume', amount: cents(volume) })
-  const deal = money(p.dealSaving)
-  if (deal) {
+  const extraFromDeal = money(p.dealSaving)
+  if (extraFromDeal) {
     const name = dealName(p.deal)
-    discounts.push({ kind: 'deal', amount: cents(deal), ...(name ? { name } : {}) })
-  }
+    discounts.push({ kind: 'deal', amount: cents((volume ?? 0) + extraFromDeal), ...(name ? { name } : {}) })
+  } else if (volume) discounts.push({ kind: 'volume', amount: cents(volume) })
   const promo = money(p.promoDiscount)
   if (promo) {
     const code = typeof p.promoCode === 'string' && PROMO_CODE.test(p.promoCode) ? p.promoCode : undefined

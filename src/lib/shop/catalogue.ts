@@ -30,6 +30,8 @@ export interface ShopProduct {
   id?: string
   price?: ShopPrice
   regularPrice?: ShopPrice
+  /** The store's own "as low as" price per vial when buying several; what one costs is `price`. */
+  lowPrice?: ShopPrice
   /** The price in local currency for reference: Peptides CR's colones under the dollars it charges. */
   altPrice?: ShopPrice
   imageUrl?: string
@@ -41,6 +43,32 @@ export interface ShopProduct {
   coaUrl?: string
   /** What an order names it by; only on products the store takes orders for in the app. */
   orderRef?: string
+}
+
+export interface ShopText {
+  en?: string
+  es?: string
+}
+
+export interface ShopSpendTier {
+  minUsd: number
+  offUsd?: number
+  percent?: number
+}
+
+export interface ShopDeal {
+  name: ShopText
+  headline?: ShopText
+  note?: ShopText
+  startsAt?: string
+  endsAt?: string
+  spendTiers: ShopSpendTier[]
+}
+
+/** The store's offers as it sends them, for showing only (mirrors netlify/lib/catalogue.ts's StorePromotion). */
+export interface ShopPromotion {
+  deal?: ShopDeal
+  volumeTiers?: { minUnits: number; percent: number }[]
 }
 
 const MAX_PRODUCTS = 1000
@@ -111,6 +139,8 @@ export function parseShopProducts(input: unknown, brand: BrandId): ShopProduct[]
       product.price = now
       const was = price(raw.regularPrice)
       if (was && was.currency === now.currency && was.amount > now.amount) product.regularPrice = was
+      const low = price(raw.lowPrice)
+      if (low && low.currency === now.currency && low.amount < now.amount) product.lowPrice = low
       const alt = price(raw.altPrice)
       if (alt && alt.currency !== now.currency) product.altPrice = alt
     }
@@ -122,6 +152,69 @@ export function parseShopProducts(input: unknown, brand: BrandId): ShopProduct[]
     products.push(product)
   }
   return products
+}
+
+function shopText(value: unknown): ShopText | undefined {
+  if (!isRecord(value)) return undefined
+  const en = cleanText(value.en)
+  const es = cleanText(value.es)
+  return en || es ? { ...(en ? { en } : {}), ...(es ? { es } : {}) } : undefined
+}
+
+function positive(value: unknown, max = MAX_PRICE): number | undefined {
+  return typeof value === 'number' && value > 0 && value <= max ? value : undefined
+}
+
+function isoDate(value: unknown): string | undefined {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined
+}
+
+export function parsePromotion(input: unknown): ShopPromotion | undefined {
+  const raw = isRecord(input) && isRecord(input.promotion) ? input.promotion : undefined
+  if (!raw) return undefined
+  const promotion: ShopPromotion = {}
+  const deal = isRecord(raw.deal) ? raw.deal : undefined
+  const name = shopText(deal?.name)
+  if (deal && name) {
+    const spendTiers = (Array.isArray(deal.spendTiers) ? deal.spendTiers.filter(isRecord) : []).flatMap((tier): ShopSpendTier[] => {
+      const minUsd = positive(tier.minUsd)
+      const offUsd = positive(tier.offUsd)
+      const percent = positive(tier.percent, 100)
+      if (!minUsd || (!offUsd && !percent)) return []
+      return [{ minUsd, ...(offUsd ? { offUsd } : { percent }) }]
+    })
+    promotion.deal = { name, spendTiers, headline: shopText(deal.headline), note: shopText(deal.note), startsAt: isoDate(deal.startsAt), endsAt: isoDate(deal.endsAt) }
+  }
+  const volumeTiers = (Array.isArray(raw.volumeTiers) ? raw.volumeTiers.filter(isRecord) : []).flatMap((tier) => {
+    const minUnits = positive(tier.minUnits)
+    const percent = positive(tier.percent, 100)
+    return minUnits && percent ? [{ minUnits, percent }] : []
+  })
+  if (volumeTiers.length > 0) promotion.volumeTiers = volumeTiers
+  return promotion.deal || promotion.volumeTiers ? promotion : undefined
+}
+
+/** The deal, while it's running. */
+export function currentDeal(promotion: ShopPromotion | undefined, now: number): ShopDeal | undefined {
+  const deal = promotion?.deal
+  if (!deal) return undefined
+  if (deal.startsAt && Date.parse(deal.startsAt) > now) return undefined
+  if (deal.endsAt && Date.parse(deal.endsAt) < now) return undefined
+  return deal
+}
+
+/**
+ * The products to show now. The store's "as low as" prices count its deal in, so once the deal in this (cached) list
+ * is over they're left out until a fresh list comes.
+ */
+export function productsNow(products: ShopProduct[], promotion: ShopPromotion | undefined, now: number): ShopProduct[] {
+  if (!promotion?.deal || currentDeal(promotion, now)) return products
+  return products.map((p) => (p.lowPrice ? { ...p, lowPrice: undefined } : p))
+}
+
+/** A store text in the reader's language, else in the other one. */
+export function textFor(text: ShopText | undefined, locale: Locale): string | undefined {
+  return locale === 'es-CR' ? (text?.es ?? text?.en) : (text?.en ?? text?.es)
 }
 
 /** "$79", "$79.50", "₡70 176": whole amounts without decimals, and colones never with any. */
@@ -192,7 +285,7 @@ export function filterProducts(
 export type ShopCatalogueState =
   | { status: 'loading' }
   | { status: 'error' }
-  | { status: 'ready'; products: ShopProduct[]; checkout: boolean }
+  | { status: 'ready'; products: ShopProduct[]; checkout: boolean; promotion?: ShopPromotion }
 
 let state: ShopCatalogueState = { status: 'loading' }
 let started = false
@@ -211,7 +304,7 @@ export async function loadShopCatalogue(brand: BrandId, fetchFn: typeof fetch = 
     const response = await fetchFn('/api/catalogue', { headers: { Accept: 'application/json' } })
     const body: unknown = response.ok ? await response.json() : null
     const products = parseShopProducts(body, brand)
-    set(products ? { status: 'ready', products, checkout: parseCheckoutFlag(body) } : { status: 'error' })
+    set(products ? { status: 'ready', products, checkout: parseCheckoutFlag(body), promotion: parsePromotion(body) } : { status: 'error' })
   } catch {
     set({ status: 'error' })
   }
