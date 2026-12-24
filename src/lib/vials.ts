@@ -16,7 +16,6 @@
  */
 import { addDays, differenceInCalendarDays, parseISO, startOfDay } from 'date-fns'
 import { getCompoundById } from '../content/compounds'
-import { toIsoDate } from './dates'
 import { db, type DoseLog, type Protocol, type Vial } from './db'
 import { contextOf, loggedTimesFor } from './homeData'
 import { requestPushSync } from './push'
@@ -25,9 +24,9 @@ import { doseOn } from './titration'
 import { microgramsFromMass, milliIUFromIU, type MassUnit } from './units'
 
 /** A vial is "low" at this many doses left or fewer… */
-export const LOW_STOCK_DOSES = 3
+const LOW_STOCK_DOSES = 3
 /** …or when its last dose falls within this many days. */
-export const LOW_STOCK_DAYS = 7
+const LOW_STOCK_DAYS = 7
 /** Discard-by and printed-expiry dates are flagged this many days ahead. */
 export const DATE_NOTICE_DAYS = 3
 /** How far ahead the run-out projection looks before giving up (a vial lasting longer isn't "low"). */
@@ -35,7 +34,7 @@ const RUN_OUT_HORIZON_DAYS = 366
 
 export type VialKind = 'mass' | 'iu'
 
-export interface VialState {
+interface VialState {
   vial: Vial
   kind: VialKind
   /** Starting amount: micrograms (mass) or milli-IU (IU). */
@@ -56,7 +55,7 @@ export interface VialState {
   lastDoseOn: Date | null
 }
 
-export function vialKind(vial: Vial): VialKind {
+function vialKind(vial: Vial): VialKind {
   return vial.totalMilliIU !== undefined ? 'iu' : 'mass'
 }
 
@@ -252,7 +251,7 @@ export function vialAlertKey(alert: VialAlert): string {
 // Writes
 // ---------------------------------------------------------------------------
 
-export interface NewVialInput {
+interface NewVialInput {
   compoundId: string
   protocolId?: string
   /** Starting amount in the compound's own terms: mg/mcg for mass compounds, IU for IU compounds. */
@@ -347,7 +346,3 @@ export async function findActiveVialId(protocolId: string): Promise<string | und
   return vial?.id
 }
 
-/** Today's date as the default "opened on" for a new vial. */
-export function todayIso(now: Date = new Date()): string {
-  return toIsoDate(now)
-}

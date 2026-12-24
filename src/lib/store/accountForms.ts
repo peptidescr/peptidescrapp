@@ -70,7 +70,7 @@ export function validEmail(email: string): boolean {
  * `code`: the store's refusal code when the app has its own words for it (PCR's 403 bot_check: the Turnstile check
  * failed; 429 rate_limited: too many tries), used when the store sent no message.
  */
-export type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean; code?: 'bot_check' | 'rate_limited' }
+type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean; code?: 'bot_check' | 'rate_limited' }
 
 /**
  * The app's own words for a refused form (an i18n key), when they fit better than a general "couldn't": offline,

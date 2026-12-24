@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { storeAccessToken } from '../store/session'
 
-export type PayLinkState =
+type PayLinkState =
   | { status: 'loading' }
   | { status: 'ready'; paymentUrl: string }
   /** PCR said the order can't be paid now: `code` (already_paid, payment_in_progress…) and its message, if any. */
@@ -42,7 +42,7 @@ export function readPayLinkReply(body: unknown): PayLinkState {
   return { status: 'failed' }
 }
 
-export async function fetchPayLink(orderNumber: string, lang: 'es' | 'en', fetchFn: typeof fetch = fetch): Promise<PayLinkState> {
+async function fetchPayLink(orderNumber: string, lang: 'es' | 'en', fetchFn: typeof fetch = fetch): Promise<PayLinkState> {
   const token = await storeAccessToken()
   if (!token) return { status: 'signedOut' }
   try {

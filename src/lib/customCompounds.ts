@@ -17,7 +17,6 @@ import {
   getCompoundById,
   getCustomCompounds,
   isStoreListed,
-  listDiluents,
   listSelectableCompounds,
   setCustomCompounds,
   subscribeToCompounds,
@@ -28,7 +27,7 @@ import {
 import { db } from './db'
 import { MAX_NAME_LENGTH, sanitizeText } from './sanitize'
 
-export interface CustomCompoundInput {
+interface CustomCompoundInput {
   name: string
   defaultUnit: CompoundUnit
   form: CompoundForm
@@ -81,17 +80,12 @@ export function useCompound(id: string): Compound | undefined {
   return useSyncExternalStore(subscribeToCompounds, () => getCompoundById(id))
 }
 
-/** The calculator's quick-fill diluents, re-rendering when the store catalogue changes them. */
-export function useDiluents(): Compound[] {
-  return useSyncExternalStore(subscribeToCompounds, listDiluents)
-}
-
 export function useCustomCompounds(): readonly Compound[] {
   return useSyncExternalStore(subscribeToCompounds, getCustomCompounds)
 }
 
 /** Catalogue and store categories are shown as stored; the custom category is a key, shown translated. */
-export function compoundCategoryLabel(compound: Compound, t: TFunction): string {
+function compoundCategoryLabel(compound: Compound, t: TFunction): string {
   return compound.category === CUSTOM_CATEGORY ? t('compounds.customCategory') : compound.category
 }
 

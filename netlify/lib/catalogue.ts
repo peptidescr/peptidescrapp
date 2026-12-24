@@ -16,7 +16,7 @@
 
 export type CatalogueBrand = 'pcr' | 'upd'
 
-export type StoreCurrency = 'USD' | 'CRC'
+type StoreCurrency = 'USD' | 'CRC'
 
 /**
  * A shelf price, in the currency's major units (79 is $79; 70176 is ₡70,176).
@@ -74,20 +74,20 @@ export interface StoreProduct {
 }
 
 /** A text in each language, as the store gives it. */
-export interface StoreText {
+interface StoreText {
   en?: string
   es?: string
 }
 
 /** Spend `minUsd` or more: `offUsd` or `percent` off the order. */
-export interface SpendTier {
+interface SpendTier {
   minUsd: number
   offUsd?: number
   percent?: number
 }
 
 /** The store's current offers, for the Shop to show. The store applies them itself; nothing here prices an order. */
-export interface StorePromotion {
+interface StorePromotion {
   deal?: { name: StoreText; headline?: StoreText; note?: StoreText; startsAt?: string; endsAt?: string; spendTiers: SpendTier[] }
   volumeTiers?: { minUnits: number; percent: number }[]
 }
@@ -118,7 +118,7 @@ const UPD_SITE = 'https://www.usapeptidedepot.com'
 
 /** Sizes kept per product; PCR's longest list is 7 (November 2026). */
 const MAX_SIZES = 20
-export const MAX_PRODUCTS = 1000
+const MAX_PRODUCTS = 1000
 const MAX_TEXT = 200
 /** Descriptions run longer than names; past this the shop shows a cut-off and links the store's page. */
 const MAX_DESCRIPTION = 1500
@@ -370,7 +370,7 @@ function percentOff(value: unknown): number | undefined {
 }
 
 /** `data.promotion` as Peptides CR sends it (December 2026). UPD's list has none yet; the same shape would be read. */
-export function readPromotion(input: unknown): StorePromotion | undefined {
+function readPromotion(input: unknown): StorePromotion | undefined {
   if (!isRecord(input)) return undefined
   const promotion: StorePromotion = {}
   const deal = isRecord(input.deal) ? input.deal : undefined
@@ -412,7 +412,7 @@ export function readPromotion(input: unknown): StorePromotion | undefined {
 export type DealName = StoreText
 
 /** A store's list as its endpoint gives it: the products, and its offers when it sends them. */
-export interface StoreList {
+interface StoreList {
   products: StoreProduct[]
   promotion?: StorePromotion
 }
@@ -446,7 +446,7 @@ export function toCatalogueBrand(value: string | undefined): CatalogueBrand {
   return value === 'pcr' ? 'pcr' : 'upd'
 }
 
-export interface CatalogueOptions {
+interface CatalogueOptions {
   /** Whether this site takes orders in the app (checkoutSettings(...).ok). */
   checkout?: boolean
 }

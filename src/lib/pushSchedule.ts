@@ -29,8 +29,8 @@ export function reminderTag(protocolId: string, scheduledAt: Date): string {
  * The leading "vial" can't collide with a dose tag, whose first part is a
  * protocol id (a UUID). Like dose tags, it names nothing about the vial.
  */
-export type VialDateKind = 'discard' | 'expiry'
-export const VIAL_TAG_PREFIX = 'vial'
+type VialDateKind = 'discard' | 'expiry'
+const VIAL_TAG_PREFIX = 'vial'
 
 export function vialReminderTag(vialId: string, kind: VialDateKind, sendDay: string): string {
   return [VIAL_TAG_PREFIX, vialId, kind, sendDay].join(TAG_SEPARATOR)
@@ -39,7 +39,7 @@ export function vialReminderTag(vialId: string, kind: VialDateKind, sendDay: str
 /** Vial date reminders go out at this local hour. */
 const VIAL_REMINDER_HOUR = 9
 
-export interface PushItem {
+interface PushItem {
   at: number
   tag: string
 }

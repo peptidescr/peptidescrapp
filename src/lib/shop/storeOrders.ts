@@ -37,7 +37,7 @@ import { useEffect, useState } from 'react'
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
 
-export interface StoreOrderItem {
+interface StoreOrderItem {
   name: string
   qty: number
   /** Each, in the order's currency. */
@@ -61,7 +61,7 @@ export interface StoreOrder {
 }
 
 /** 'local': no store list (not signed in, a store without one, or it couldn't be read): show the phone's. */
-export type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
+type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
 
 
 const PCR_COLUMNS = 'id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,payment_method,shipping_address'

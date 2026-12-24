@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   cyclePhase,
   findUnloggedInRange,
-  findUnloggedOccurrences,
   getDueOccurrences,
   getMissedOccurrences,
   getNextOccurrence,
   getOccurrencesInRange,
   isScheduledDay,
+  matchLogsToOccurrences,
   type ScheduleContext,
+  type Occurrence,
   type Weekday,
   wouldSettle,
 } from './schedule'
@@ -126,14 +127,19 @@ describe('getOccurrencesInRange', () => {
   })
 })
 
-describe('findUnloggedOccurrences', () => {
+describe('matchLogsToOccurrences', () => {
+  const unloggedOf = (occurrences: Occurrence[], logged: Date[]) => {
+    const matches = matchLogsToOccurrences(occurrences, logged, (at) => at)
+    return occurrences.filter((_, i) => matches[i] === null)
+  }
+
   it('excludes occurrences with a same-day matching log', () => {
     const occurrences = [
       { date: '2026-01-01', time: '08:00', scheduledAt: day(2026, 1, 1, 8, 0) },
       { date: '2026-01-02', time: '08:00', scheduledAt: day(2026, 1, 2, 8, 0) },
     ]
     const logged = [day(2026, 1, 1, 8, 5)] // logged 5 min late on day 1
-    const unlogged = findUnloggedOccurrences(occurrences, logged)
+    const unlogged = unloggedOf(occurrences, logged)
     expect(unlogged).toHaveLength(1)
     expect(unlogged[0]!.date).toBe('2026-01-02')
   })
@@ -144,14 +150,14 @@ describe('findUnloggedOccurrences', () => {
       { date: '2026-01-01', time: '20:00', scheduledAt: day(2026, 1, 1, 20, 0) },
     ]
     const logged = [day(2026, 1, 1, 8, 10)] // one log, closer to the morning dose
-    const unlogged = findUnloggedOccurrences(occurrences, logged)
+    const unlogged = unloggedOf(occurrences, logged)
     expect(unlogged).toHaveLength(1)
     expect(unlogged[0]!.time).toBe('20:00')
   })
 
   it('leaves everything unlogged when there are no logs', () => {
     const occurrences = [{ date: '2026-01-01', time: '08:00', scheduledAt: day(2026, 1, 1, 8, 0) }]
-    expect(findUnloggedOccurrences(occurrences, [])).toEqual(occurrences)
+    expect(unloggedOf(occurrences, [])).toEqual(occurrences)
   })
 })
 

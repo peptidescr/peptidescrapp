@@ -146,7 +146,7 @@ export interface Settings {
   symptoms?: SymptomPrefs
 }
 
-export type VialStatus = 'active' | 'finished' | 'discarded'
+type VialStatus = 'active' | 'finished' | 'discarded'
 
 /**
  * A physical vial the user has opened. Its starting amount is stored; what's
@@ -207,7 +207,7 @@ export interface UserTemplate {
   createdAt: string // ISO datetime
 }
 
-export interface Snapshot {
+interface Snapshot {
   id?: number // autoincrement
   createdAt: string // ISO datetime
   json: string

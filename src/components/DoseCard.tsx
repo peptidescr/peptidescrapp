@@ -121,7 +121,7 @@ export function LogButtons({
   )
 }
 
-export type DoseCardTone = 'missed' | 'due' | 'upcoming'
+type DoseCardTone = 'missed' | 'due' | 'upcoming'
 
 const TONE_TEXT: Record<DoseCardTone, string> = {
   missed: 'text-destructive',

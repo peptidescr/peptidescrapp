@@ -42,7 +42,7 @@ import {
 import { currentStoreCustomer, onStoreCustomerChange, STORE_SIGN_IN, type StoreCustomer } from './session'
 
 /** How long after the last change the data is saved (a burst of edits goes up once). */
-export const PUSH_DELAY_MS = 3000
+const PUSH_DELAY_MS = 3000
 /** Coming back to the app reads the account at most this often. */
 export const RECHECK_MS = 60_000
 
@@ -55,7 +55,7 @@ const prefListeners = new Set<() => void>()
 /** Whether this build can save data to the account at all (store sign-in set up). */
 export const ACCOUNT_SYNC_AVAILABLE = STORE_SIGN_IN
 
-export function accountSyncOn(): boolean {
+function accountSyncOn(): boolean {
   try {
     return localStorage.getItem(PREF_KEY) !== 'off'
   } catch {
@@ -96,7 +96,7 @@ export interface SyncState {
   account: string
 }
 
-export interface SyncDeps {
+interface SyncDeps {
   remote: AccountRemote
   /** The phone's data now. */
   load(): Promise<AccountData>
@@ -172,7 +172,7 @@ function time(iso: string | null): number | null {
   return Number.isFinite(ms) ? ms : null
 }
 
-export type StartReason = 'sign-in' | 'open' | 'back'
+type StartReason = 'sign-in' | 'open' | 'back'
 
 export function createAccountSync(deps: SyncDeps) {
   let stopWatching: (() => void) | null = null
@@ -350,7 +350,7 @@ function syncedSettings(row: Settings | undefined): SyncedSettings | null {
   return rest as SyncedSettings
 }
 
-export async function loadAccountData(): Promise<AccountData> {
+async function loadAccountData(): Promise<AccountData> {
   const [protocols, doseLogs, vials, weights, checkIns, userTemplates, customCompounds, settings] = await Promise.all([
     db.protocols.toArray(),
     db.doseLogs.toArray(),

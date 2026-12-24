@@ -215,7 +215,7 @@ function isGoogleReturn(): boolean {
   }
 }
 
-export type GoogleResult = 'ok' | 'cancelled' | 'failed' | 'offline'
+type GoogleResult = 'ok' | 'cancelled' | 'failed' | 'offline'
 
 /** Leaves for Google's sign-in; the app opens again at its start with a code (finishGoogleSignIn). */
 export async function signInWithGoogle(): Promise<'leaving' | 'offline' | 'failed'> {

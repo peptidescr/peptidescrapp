@@ -45,12 +45,12 @@ export interface ShopProduct {
   orderRef?: string
 }
 
-export interface ShopText {
+interface ShopText {
   en?: string
   es?: string
 }
 
-export interface ShopSpendTier {
+interface ShopSpendTier {
   minUsd: number
   offUsd?: number
   percent?: number
@@ -105,7 +105,7 @@ function price(value: unknown): ShopPrice | undefined {
 }
 
 /** Whether the server says this site takes orders in the app (guest checkout, B1). */
-export function parseCheckoutFlag(input: unknown): boolean {
+function parseCheckoutFlag(input: unknown): boolean {
   return isRecord(input) && input.checkout === true
 }
 
@@ -282,7 +282,7 @@ export function filterProducts(
 // Loading: once per page life, shared by every screen that asks.
 // ---------------------------------------------------------------------------
 
-export type ShopCatalogueState =
+type ShopCatalogueState =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'ready'; products: ShopProduct[]; checkout: boolean; promotion?: ShopPromotion }

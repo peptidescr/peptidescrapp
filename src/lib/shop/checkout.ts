@@ -69,9 +69,9 @@ export function paidOnStorePage(method: PaymentMethod): boolean {
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/
 /** The server's check: 5–20 letters or digits once spaces, dots and dashes are taken out. */
-export const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
+const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
 
-export function cleanIdNumber(value: string): string {
+function cleanIdNumber(value: string): string {
   return value.replace(/[\s.-]/g, '')
 }
 
@@ -97,7 +97,7 @@ export function firstInvalidField(form: CheckoutForm, brand: BrandId): CheckoutF
 }
 
 /** What the store applied from the customer's rewards (UPD's `order.rewards`). */
-export interface RewardsApplied {
+interface RewardsApplied {
   pointsUsed?: number
   pointsValueUsd?: number
   creditUsd?: number
@@ -131,7 +131,7 @@ export interface OrderTotals {
   rewards?: RewardsApplied
 }
 
-export type OrderResult =
+type OrderResult =
   /**
    * `embedUrl`: ChargX's own payment form, shown inside the app; otherwise `paymentUrl` opens full-screen.
    * `paymentTracked`: the site hears when the payment goes through, so the app can wait for it.
@@ -235,7 +235,7 @@ export function readOrderResponse(status: number, body: unknown): OrderResult {
 }
 
 /** A promo code as the store takes it: 2–40 letters, digits, dashes or underscores. */
-export const PROMO_CODE = /^[A-Za-z0-9_-]{2,40}$/
+const PROMO_CODE = /^[A-Za-z0-9_-]{2,40}$/
 
 /** The code to send, trimmed; '' when the box is empty; null when it can't be a code. */
 export function cleanPromoCode(value: string): string | null {
@@ -251,7 +251,7 @@ export interface Redeem {
   rewards?: string[]
 }
 
-export interface OrderExtras {
+interface OrderExtras {
   /** The signed-in customer's spending. */
   redeem?: Redeem
   /** The referral code that brought the customer (UPD's `ref`, PCR's `referralCode`). */
@@ -559,7 +559,7 @@ export function markOrderPaid(orderNumber: string): void {
 // ---------------------------------------------------------------------------
 
 /** The confirmation and the consent boxes are never kept: they are asked again with every order. */
-export type SavedCustomer = Omit<CheckoutForm, 'researchUseAck' | 'marketingConsent' | 'smsConsent' | 'callConsent'>
+type SavedCustomer = Omit<CheckoutForm, 'researchUseAck' | 'marketingConsent' | 'smsConsent' | 'callConsent'>
 
 const CUSTOMER_KEY = 'shop-customer-v1'
 

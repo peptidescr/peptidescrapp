@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-export interface ChipOption<T extends string | number> {
+interface ChipOption<T extends string | number> {
   value: T
   label: ReactNode
   /** An accessible name when the label alone isn't enough ("2 mg"). */

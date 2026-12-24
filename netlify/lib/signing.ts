@@ -8,22 +8,6 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-/** A secret from the site's environment, or an error that names the variable but never shows a value. */
-export function requireSecret(name: string, env: Record<string, string | undefined> = process.env): string {
-  const value = env[name]
-  if (!value) throw new Error(`Missing environment variable ${name}`)
-  return value
-}
-
-/**
- * Peptides Costa Rica's partner signature: HMAC-SHA256 of the exact body being
- * sent, keyed with the signing secret, lower-case hex. Sign the string that goes
- * on the wire; serialising the object again afterwards would change it.
- */
-export function signPartnerBody(rawBody: string, secret: string): string {
-  return createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex')
-}
-
 /** Constant-time comparison of two hex strings (false when they differ in length). */
 function sameHex(a: string, b: string): boolean {
   const left = Buffer.from(a, 'hex')
@@ -31,7 +15,7 @@ function sameHex(a: string, b: string): boolean {
   return left.length > 0 && left.length === right.length && a.length === left.length * 2 && timingSafeEqual(left, right)
 }
 
-export interface WebhookCheck {
+interface WebhookCheck {
   ok: boolean
   /** Why it was refused, for the function's own log (never sent back to the caller). */
   reason?: 'missing-headers' | 'stale' | 'bad-signature'

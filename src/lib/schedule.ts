@@ -281,20 +281,11 @@ function toIsoDate(day: Date): string {
 }
 
 /** The furthest a dose can be logged before or after its scheduled time and still count for it. */
-export const MAX_OFF_SCHEDULE_MS = 3.5 * 24 * 60 * 60 * 1000
+const MAX_OFF_SCHEDULE_MS = 3.5 * 24 * 60 * 60 * 1000
 /** Late/early matching only applies between doses at least this far apart (every other day or sparser). */
 const MIN_GAP_FOR_OFF_SCHEDULE_MS = 2 * 24 * 60 * 60 * 1000
 /** How far beyond a range matching looks, so a late or early log just outside it still finds its dose. */
 const MATCH_PADDING_DAYS = 4
-
-/**
- * Which unlogged occurrences remain once logs are matched — see matchLogsToOccurrences.
- * Prefer findUnloggedInRange, which also sees logs and doses just outside the range.
- */
-export function findUnloggedOccurrences(occurrences: Occurrence[], loggedAdministeredAt: Date[]): Occurrence[] {
-  const matches = matchLogsToOccurrences(occurrences, loggedAdministeredAt, (at) => at)
-  return occurrences.filter((_, i) => matches[i] === null)
-}
 
 /**
  * Pairs logged administration times to occurrences, so a logged dose stops

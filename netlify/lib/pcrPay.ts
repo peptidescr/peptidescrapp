@@ -29,7 +29,7 @@ const TIMEOUT_MS = 10_000
 const ORDER_NUMBER = /^[A-Za-z0-9-]{3,64}$/
 const MAX_BODY_CHARS = 2_000
 
-export type PayLinkReply =
+type PayLinkReply =
   | { ok: true; paymentUrl: string; expiresAt?: string }
   /** `code`: PCR's errorCode; `message`: PCR's own words for the customer, in the asked language. */
   | { ok: false; error: 'refused'; code?: string; message?: string }

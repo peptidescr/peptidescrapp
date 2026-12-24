@@ -63,7 +63,7 @@ function squash(name: string): string {
  * but saves an order by its exact name). An item PCR didn't name back keeps ours; items PCR added itself (a free
  * gift) aren't copied, since PCR adds them to the order again.
  */
-export function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
+function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
   const named = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
   const exact = new Map<string, string>()
   for (const item of named) {
@@ -75,7 +75,7 @@ export function pcrExactNames<T extends { product: string }>(items: T[], pricing
 }
 
 /** The name the quote takes for one of our products (PCR answers with its exact one). */
-export function pcrItemName(product: StoreProduct): string {
+function pcrItemName(product: StoreProduct): string {
   return product.name
 }
 
@@ -84,7 +84,7 @@ export function newPcrOrderNumber(): string {
   return `APP-${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`
 }
 
-export type PcrOrderResult =
+type PcrOrderResult =
   | { kind: 'placed'; orderNumber: string; totals?: OrderTotals; paymentUrl?: string }
   /**
    * No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. `status`: PCR's own
@@ -128,11 +128,11 @@ function readPricing(value: unknown): Pricing | undefined {
   return totalUsd !== undefined && totalCrc !== undefined ? { totalUsd, totalCrc } : undefined
 }
 
-export function payCardUrl(orderNumber: string, token: string, lang: 'es' | 'en'): string {
+function payCardUrl(orderNumber: string, token: string, lang: 'es' | 'en'): string {
   return `${PCR_API}/pay-card?order=${encodeURIComponent(orderNumber)}&token=${encodeURIComponent(token)}&lang=${lang}`
 }
 
-export function payBankUrl(token: string, lang: 'es' | 'en'): string {
+function payBankUrl(token: string, lang: 'es' | 'en'): string {
   return `${PCR_API}/pay-bank?lang=${lang}#${encodeURIComponent(token)}`
 }
 
@@ -242,7 +242,7 @@ function priceChangedReason(attempt: number, items: { product: string; qty: numb
  * An order answer outside 2xx/4xx (a PCR server error), for diagnosis: PCR's own error code and message if it sent
  * any, and the items we sent (product names, quantities and prices only; no customer data).
  */
-export function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
+function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
   const b = payload(json)
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined)
   const said = [text(b.error), text(b.message), text(b.detail), text(b.hint)].filter(Boolean).join(' | ')

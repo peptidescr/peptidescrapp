@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barrelCapacities, layoutSyringe } from './syringe'
+import { layoutSyringe } from './syringe'
 
 describe('layoutSyringe', () => {
   it('picks the smallest barrel that holds the draw', () => {
@@ -55,14 +55,6 @@ describe('layoutSyringe with a chosen barrel', () => {
 
   it('still flags a draw that fits no barrel', () => {
     expect(layoutSyringe('U-50', 170, 25).overflow).toBe(true)
-  })
-})
-
-describe('barrelCapacities', () => {
-  it('lists each type\'s barrels, smallest first', () => {
-    expect(barrelCapacities('U-100')).toEqual([30, 50, 100, 300])
-    expect(barrelCapacities('U-50')).toEqual([25, 50, 150])
-    expect(barrelCapacities('U-40')).toEqual([20, 40, 120])
   })
 })
 

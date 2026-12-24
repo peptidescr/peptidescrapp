@@ -66,7 +66,7 @@ const formLang = (language: string): FormLang => (language.startsWith('es') ? 'e
 
 type AuthMode = 'signup' | 'login' | 'recover' | 'sent'
 
-export interface WelcomeOnboardingProps {
+interface WelcomeOnboardingProps {
   /** 'intro': signed out (slides and the sheet). 'greeting': just signed up, so the welcome screen. */
   mode: 'intro' | 'greeting'
   /** The welcome screen's "Start shopping". */

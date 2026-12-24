@@ -69,7 +69,7 @@ export function isGone(err: unknown): boolean {
   return status === 404 || status === 410
 }
 
-export interface SendResult {
+interface SendResult {
   sent: number
   devicesRemoved: number
   failed: number

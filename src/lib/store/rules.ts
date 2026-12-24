@@ -87,30 +87,11 @@ export function tierRule(rules: StoreRules, tier: Tier): TierRule | undefined {
   return rules.tiers.find((t) => t.tier === tier)
 }
 
-/** The tier above this one; undefined at the top. */
-export function tierAbove(rules: StoreRules, tier: Tier): TierRule | undefined {
-  const i = rules.tiers.findIndex((t) => t.tier === tier)
-  return i >= 0 ? rules.tiers[i + 1] : undefined
-}
-
-/** The highest tier this 12-month spend reaches, without referrals. */
-export function tierForSpend(rules: StoreRules, spendUsd: number): Tier {
-  let reached = rules.tiers[0]?.tier ?? ''
-  for (const t of rules.tiers) if (spendUsd >= t.spendUsd) reached = t.tier
-  return reached
-}
-
 /** Points an order of this many dollars earns: whole points only, times the tier's multiplier. */
 export function pointsForSpend(dollars: number, rules: StoreRules, multiplier = 1): number {
   if (!Number.isFinite(dollars) || dollars <= 0) return 0
   // The small nudge keeps $90 × 1.5 at 135 whatever the float rounding.
   return Math.floor(dollars * rules.pointsPerDollar * multiplier + 1e-9)
-}
-
-/** What a balance of points is worth, in dollars, whether or not it can be spent yet. */
-export function pointsValue(points: number, rules: StoreRules): number {
-  if (!Number.isFinite(points) || points <= 0) return 0
-  return round2(Math.floor(points) * rules.pointValueUsd)
 }
 
 /** Whether a balance of points can be spent. */
@@ -121,12 +102,6 @@ export function canRedeem(points: number, rules: StoreRules): boolean {
 /** What 100 points are worth, rounded so float error never shows ("100 points = $3"). */
 export function hundredPointsUsd(rules: StoreRules): number {
   return Math.round(rules.pointValueUsd * 100 * 100) / 100
-}
-
-/** The fewest whole points that cover this many dollars. */
-export function pointsToCover(dollars: number, rules: StoreRules): number {
-  if (!Number.isFinite(dollars) || dollars <= 0 || rules.pointValueUsd <= 0) return 0
-  return Math.ceil(round2(dollars) / rules.pointValueUsd - 1e-9)
 }
 
 /** The milestone that grants a tier (Lab at 25), if any. */

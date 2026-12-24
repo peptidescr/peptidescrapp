@@ -211,7 +211,7 @@ export function resultsByDoseStep(
 // ---------------------------------------------------------------------------
 
 /** The symptoms that are about the injection itself. */
-export const SITE_SYMPTOMS = ['injection-site-reaction', 'injection-pain'] as const
+const SITE_SYMPTOMS = ['injection-site-reaction', 'injection-pain'] as const
 
 export interface SiteResult {
   site: SiteId
@@ -254,7 +254,7 @@ export function resultsBySite(doseLogs: readonly DoseLog[], checkIns: readonly C
 // Side effects on the dose timeline
 // ---------------------------------------------------------------------------
 
-export interface TimelineColumn {
+interface TimelineColumn {
   /** The first day this column covers. */
   from: Date
   /** The last day it covers (the same day, for daily columns). */
@@ -274,7 +274,7 @@ export interface Timeline {
   symptoms: string[]
 }
 
-export const MAX_DAILY_COLUMNS = 60
+const MAX_DAILY_COLUMNS = 60
 
 export function sideEffectTimeline(
   checkIns: readonly CheckIn[],

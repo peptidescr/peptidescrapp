@@ -12,12 +12,12 @@ import type { CompoundUnit } from '../content/compounds'
 
 export const MASS_PRESETS_MG = [2, 5, 10, 15, 50] as const
 /** For a compound sold in micrograms (custom compounds can be). */
-export const MASS_PRESETS_MCG = [500, 1000, 2500, 5000, 10000] as const
+const MASS_PRESETS_MCG = [500, 1000, 2500, 5000, 10000] as const
 export const DILUENT_PRESETS_ML = [1, 2, 3, 5] as const
 export const DOSE_PRESETS_MCG = [100, 250, 500, 1000] as const
 
 /** What a vial row's values are measured in: the compound's own unit, or mL for a ready-made solution. */
-export type VialUnit = CompoundUnit | 'mL'
+type VialUnit = CompoundUnit | 'mL'
 
 /** Sorted, de-duplicated. */
 function union(...lists: readonly (readonly number[])[]): number[] {

@@ -1,25 +1,9 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { requireSecret, signPartnerBody, verifyChargxWebhook, WEBHOOK_TOLERANCE_SECONDS } from './signing.ts'
+import { verifyChargxWebhook, WEBHOOK_TOLERANCE_SECONDS } from './signing.ts'
 
 // Made-up test values; no real key appears anywhere in the repo.
 const SECRET = 'test-secret-not-a-real-key'
-
-describe('signPartnerBody', () => {
-  it('is HMAC-SHA256 of the exact body, lower-case hex', () => {
-    const body = JSON.stringify({ contact_method: 'whatsapp', contact_value: '+50688887777' })
-    // Worked out independently of the code under test.
-    const expected = createHmac('sha256', SECRET).update(body).digest('hex')
-    expect(signPartnerBody(body, SECRET)).toBe(expected)
-    expect(signPartnerBody(body, SECRET)).toMatch(/^[0-9a-f]{64}$/)
-  })
-
-  it('changes when the body is serialised differently, which is why the sent string is what gets signed', () => {
-    const a = '{"a":1,"b":2}'
-    const b = '{"b":2,"a":1}'
-    expect(signPartnerBody(a, SECRET)).not.toBe(signPartnerBody(b, SECRET))
-  })
-})
 
 describe('verifyChargxWebhook', () => {
   const now = new Date('2026-10-27T12:00:00Z')
@@ -62,9 +46,3 @@ describe('verifyChargxWebhook', () => {
   })
 })
 
-describe('requireSecret', () => {
-  it('returns the value, or names the missing variable without showing any value', () => {
-    expect(requireSecret('PCR_SIGNING_SECRET', { PCR_SIGNING_SECRET: 'x' })).toBe('x')
-    expect(() => requireSecret('PCR_SIGNING_SECRET', {})).toThrow('Missing environment variable PCR_SIGNING_SECRET')
-  })
-})

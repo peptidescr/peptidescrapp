@@ -25,9 +25,9 @@ import type { FixedReward, ReferralMilestone, ReferralRules, StoreRules, TierRul
 import { onStoreCustomerChange, refreshStoreSession, storeAccessToken, STORE_SIGN_IN, type StoreCustomer } from './session'
 
 /** 'not-set-up': UPD answered `configured: false` (rewards not set up on the store yet). */
-export type RewardsStatus = 'none' | 'loading' | 'ready' | 'unavailable' | 'expired' | 'not-set-up'
+type RewardsStatus = 'none' | 'loading' | 'ready' | 'unavailable' | 'expired' | 'not-set-up'
 
-export interface RewardsState {
+interface RewardsState {
   status: RewardsStatus
   /** The account, once read (kept while a later read is under way). */
   account: StoreAccount | null

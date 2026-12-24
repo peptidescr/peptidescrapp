@@ -11,7 +11,7 @@ export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Ro
 export const AlertDialogTrigger = AlertDialogPrimitive.Trigger
 
 /** forwardRef: Radix's Portal/Presence hand it a ref, and React 18 warns for a plain function component. */
-export const AlertDialogOverlay = forwardRef<
+const AlertDialogOverlay = forwardRef<
   ElementRef<typeof AlertDialogPrimitive.Overlay>,
   ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Overlay>
 >(function AlertDialogOverlay({ className, ...props }, ref) {

@@ -23,12 +23,12 @@
 
 const SENTINEL_KEY = 'appBack'
 
-export interface HistoryLike {
+interface HistoryLike {
   pushState(data: unknown, unused: string): void
   back(): void
 }
 
-export interface BackStack {
+interface BackStack {
   /** Registers something closable; returns the function that unregisters it. */
   pushLayer(close: () => void): () => void
   /** The page-level back step, or null on the first page. */

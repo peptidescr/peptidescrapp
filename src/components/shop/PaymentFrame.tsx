@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { BRAND } from '@/brand'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
-export type PaymentReturn = 'success' | 'cancel'
+type PaymentReturn = 'success' | 'cancel'
 
 /**
  * The payment form, inside the app: ChargX's own page in a frame in a tall

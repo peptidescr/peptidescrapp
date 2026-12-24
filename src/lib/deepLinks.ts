@@ -14,7 +14,7 @@
  */
 import { HOME, tabPage, trackPage, type Page } from './pages'
 
-export const OPEN_PARAM = 'open'
+const OPEN_PARAM = 'open'
 
 /**
  * Where tapping a reminder with this tag should go (the name pageForTarget

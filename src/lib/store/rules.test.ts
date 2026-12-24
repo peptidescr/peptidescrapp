@@ -5,14 +5,9 @@ import {
   hundredPointsUsd,
   nextReferralMilestone,
   pointsForSpend,
-  pointsToCover,
-  pointsValue,
   referralCreditEarned,
-  tierAbove,
-  tierForSpend,
   tierMilestone,
   tierRule,
-  type StoreRules,
 } from './rules'
 import { TEST_RULES } from './testFixtures'
 
@@ -28,10 +23,7 @@ describe('points', () => {
     expect(pointsForSpend(100, { ...rules, pointsPerDollar: 2 })).toBe(200)
   })
 
-  it('is worth the rules\' point value', () => {
-    expect(pointsValue(100, rules)).toBe(3)
-    expect(pointsValue(333, rules)).toBe(9.99)
-    expect(pointsValue(100, { ...rules, pointValueUsd: 0.05 })).toBe(5)
+  it('100 points are worth the rules\' point value', () => {
     expect(hundredPointsUsd(rules)).toBe(3)
   })
 
@@ -42,27 +34,13 @@ describe('points', () => {
     expect(canRedeem(0, { ...rules, minimumRedeem: 0 })).toBe(false)
   })
 
-  it('works out the fewest points that cover an amount', () => {
-    expect(pointsToCover(3, rules)).toBe(100)
-    expect(pointsToCover(0.01, rules)).toBe(1)
-    expect(pointsToCover(0, rules)).toBe(0)
-  })
 })
 
 describe('tiers', () => {
-  it('finds the highest tier a spend reaches, whatever tiers the store sends', () => {
-    expect(tierForSpend(rules, 1499.99)).toBe('bench')
-    expect(tierForSpend(rules, 1500)).toBe('lab')
-    expect(tierForSpend(rules, 9000)).toBe('institute')
-    const other: StoreRules = { ...rules, tiers: [{ ...rules.tiers[0]!, tier: 'base' }, { ...rules.tiers[2]!, tier: 'gold', spendUsd: 800 }] }
-    expect(tierForSpend(other, 900)).toBe('gold')
-  })
 
-  it('looks tiers up by id, and the one above', () => {
+  it('looks tiers up by id', () => {
     expect(tierRule(rules, 'lab')?.discountPercent).toBe(5)
     expect(tierRule(rules, 'unknown')).toBeUndefined()
-    expect(tierAbove(rules, 'bench')?.tier).toBe('lab')
-    expect(tierAbove(rules, 'institute')).toBeUndefined()
   })
 })
 

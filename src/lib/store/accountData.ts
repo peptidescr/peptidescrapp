@@ -73,7 +73,7 @@ export function recordId(collection: ListCollection, record: unknown): string | 
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-export interface Row {
+interface Row {
   collection: Collection
   id: string
   data: unknown

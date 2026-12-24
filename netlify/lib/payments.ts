@@ -42,7 +42,7 @@ const ORDER_PREFIX: Record<CatalogueBrand, string> = { pcr: 'APP-', upd: 'USP-' 
 const MAX_WEBHOOK_CHARS = 64_000
 
 /** A full order number for this brand: its prefix and up to 36 letters, digits or dashes. */
-export function isOrderNumber(value: unknown, brand: CatalogueBrand): value is string {
+function isOrderNumber(value: unknown, brand: CatalogueBrand): value is string {
   return typeof value === 'string' && matchesOrderNumber(value, brand)
 }
 

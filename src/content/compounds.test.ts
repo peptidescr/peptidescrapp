@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   COMPOUNDS,
   compareAlphabetical,
-  listCategories,
   listDiluents,
   listSelectableCompounds,
   vialSizeUnit,
@@ -26,12 +25,10 @@ describe('compound catalogue', () => {
     expect(listDiluents().length).toBeGreaterThan(0)
   })
 
-  it('lists selectable compounds and categories alphabetically', () => {
+  it('lists selectable compounds alphabetically', () => {
     const names = listSelectableCompounds().map((c) => c.name)
     expect(names).toEqual([...names].sort(compareAlphabetical))
     expect(names[0]).toBe('5-amino-1mq')
-    const categories = listCategories()
-    expect(categories).toEqual([...categories].sort(compareAlphabetical))
   })
 
   it('sorts numbers inside names numerically and ignores case', () => {

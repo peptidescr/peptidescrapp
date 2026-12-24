@@ -38,7 +38,7 @@ export type AccountMode = 'signin' | 'signup' | 'recover'
  * and resetting a password happen here too when the build has UPD's Turnstile
  * key (src/lib/store/accountForms.ts), else on the store's My Account page.
  */
-export function SignInSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function SignInSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<AccountMode>('signin')
   return (

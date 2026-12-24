@@ -37,7 +37,7 @@ export const THEME_SWITCHING_ENABLED = true
  * this ever changes. Also re-synced by backup.ts after a settings-replacing
  * import, since that can change `theme` outside of `applyTheme`.
  */
-export const THEME_STORAGE_KEY = 'peptidescr:theme'
+const THEME_STORAGE_KEY = 'peptidescr:theme'
 
 // The <meta name="theme-color"> browser-chrome color per theme — see
 // BrandConfig.themeColors (src/brand/brands.ts) for why it's duplicated
