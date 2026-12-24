@@ -441,7 +441,15 @@ export type StoreAnswer =
 
 const ORDER_NUMBER = /^[A-Za-z0-9-]{3,40}$/
 
-/** Where a payment link may point: the store's own sites, or ChargX's. Anything else is dropped. */
+/**
+ * Givver, where UPD's live card links point (its developer, 24 December 2026: allow givver.cards and its subdomains, as
+ * the payment company chooses the address; ChargX stays for bank transfers).
+ */
+function isGivverHost(hostname: string): boolean {
+  return hostname === 'givver.cards' || hostname.endsWith('.givver.cards')
+}
+
+/** Where a payment link may point: the store's own sites, its card page, or ChargX's. Anything else is dropped. */
 const PAYMENT_HOSTS: Record<CatalogueBrand, readonly string[]> = {
   pcr: ['catalog.peptidescostarica.net', 'peptidescostarica.net', 'www.peptidescostarica.net'],
   upd: ['www.usapeptidedepot.com', 'usapeptidedepot.com'],
@@ -452,9 +460,26 @@ export function isAllowedPaymentUrl(value: unknown, brand: CatalogueBrand): valu
   try {
     const url = new URL(value)
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return false
+    if (brand === 'upd' && isGivverHost(url.hostname)) return true
     return PAYMENT_HOSTS[brand].includes(url.hostname) || url.hostname === 'chargx.io' || url.hostname.endsWith('.chargx.io')
   } catch {
     return false
+  }
+}
+
+/**
+ * Why a payment link was refused, for the log: at most the host it points to. Never its path or query, which can carry
+ * the payment's token.
+ */
+export function refusedLinkReason(value: unknown): string {
+  if (value === undefined || value === null || value === '') return 'missing'
+  if (typeof value !== 'string') return `not text (${typeof value})`
+  if (value.length > 1000) return `too long (${value.length} characters)`
+  try {
+    const url = new URL(value)
+    return `${url.protocol}//${url.host}`.slice(0, 120)
+  } catch {
+    return 'not a full address'
   }
 }
 
@@ -715,7 +740,7 @@ export async function startUpdCardPayment(
       return undefined
     }
     if (isAllowedPaymentUrl(paymentUrl, 'upd')) return paymentUrl
-    console.error('orders: upd card payment link refused (missing, or not on the store or ChargX)')
+    console.error(`orders: upd card payment link refused: ${refusedLinkReason(paymentUrl)}`)
     return undefined
   } catch (err) {
     console.error('orders: upd card payment failed:', err instanceof Error ? err.name : 'error')
@@ -817,9 +842,13 @@ export type OrderResponseBody =
   | { ok: true; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string; paymentTracked?: true }
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
-/** Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. */
+/**
+ * Whether a placed order's payment can be heard of here: a card payment, on a site that has the webhook secret of the
+ * company taking it. ChargX doesn't report Givver's payments (UPD's developer, 24 December 2026), so each has its own.
+ */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
-  return method === 'card' && paymentUrl && env.CHARGX_WEBHOOK_SECRET ? true : undefined
+  if (method !== 'card' || !paymentUrl) return undefined
+  return (isGivverHost(new URL(paymentUrl).hostname) ? env.GIVVER_WEBHOOK_SECRET : env.CHARGX_WEBHOOK_SECRET) ? true : undefined
 }
 
 function reply(body: OrderResponseBody, status: number): Response {

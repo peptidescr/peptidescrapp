@@ -14,6 +14,10 @@
  * event confirms the shape, an event without one logs its field names (never
  * their values) so it can be read off the function log.
  *
+ * USA Peptide Depot's live cards are taken by Givver, not ChargX (its developer, 24 December 2026). Givver signs
+ * its events the same way and sends them to the same address, with its own secret (GIVVER_WEBHOOK_SECRET, Production): an
+ * event signed with either secret is accepted.
+ *
  * Needs CHARGX_WEBHOOK_SECRET in the site's environment, per deploy context: the
  * secret of our webhook on the sandbox ChargX store (staging), or on UPD's live
  * ChargX store (production, where UPD's own /api/checkout/card starts the
@@ -95,24 +99,26 @@ function eventType(payload: Record<string, unknown>): unknown {
   return payload.type ?? payload.event ?? payload.event_type
 }
 
+/** `secrets`: one per company that sends events here (ChargX, Givver); those not set are left out. */
 export async function handleWebhookRequest(
   req: Request,
   brand: CatalogueBrand,
-  secret: string | undefined,
+  secrets: readonly (string | undefined)[],
   store: PaymentStore,
   now: Date = new Date(),
 ): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
-  if (!secret) {
-    console.error('chargx-webhook: CHARGX_WEBHOOK_SECRET is not set')
+  const known = secrets.filter((secret): secret is string => Boolean(secret))
+  if (known.length === 0) {
+    console.error('chargx-webhook: no webhook secret is set')
     return new Response('not configured', { status: 503 })
   }
   const raw = await req.text()
   if (raw.length > MAX_WEBHOOK_CHARS) return new Response('Payload too large', { status: 413 })
 
-  const check = verifyChargxWebhook(req.headers, raw, secret, now)
-  if (!check.ok) {
-    console.error(`chargx-webhook: refused (${check.reason})`)
+  const checks = known.map((secret) => verifyChargxWebhook(req.headers, raw, secret, now))
+  if (!checks.some((check) => check.ok)) {
+    console.error(`chargx-webhook: refused (${checks[0]?.reason})`)
     return new Response('Invalid signature', { status: 400 })
   }
 
@@ -140,7 +146,7 @@ export async function handleWebhookRequest(
     await store.set(orderNumber, { paidAt: now.toISOString(), eventId: eventId.slice(0, 100) })
     console.log(`chargx-webhook: ${orderNumber} paid`)
   }
-  // Answered 2xx once verified, so ChargX doesn't keep retrying an event we've read.
+  // Answered 2xx once verified, so the sender doesn't keep retrying an event we've read.
   return new Response('ok')
 }
 

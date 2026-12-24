@@ -13,6 +13,7 @@ import {
   readStoreAnswer,
   readUpdQuote,
   startChargxPayment,
+  refusedLinkReason,
   startUpdCardPayment,
 } from './checkout.ts'
 
@@ -262,6 +263,24 @@ describe('UPD orders and their card payment', () => {
     expect(body.paymentUrl).toBeUndefined()
   })
 
+  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen, waiting for it only once Givver's webhook secret is set", async () => {
+    const page = 'https://dashboard.givver.cards/payment-form/abc'
+    const net = routes({
+      'https://www.usapeptidedepot.com/api/orders': () =>
+        Response.json({ data: { order: { orderNumber: 'USP-33', grandTotal: 50 }, payment: { token: 'pay-token' } } }, { status: 201 }),
+      'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { paymentUrl: page, orderNumber: 'USP-33', mode: 'live' } }),
+      [page]: () => new Response('<html></html>'),
+    })
+    const env = { ...UPD_PAY_ENV, CHARGX_WEBHOOK_SECRET: 'whsec-test' }
+    const place = async (vars: Record<string, string>) =>
+      (await (await handleOrderRequest(post(updInput()), 'upd', vars, 'production', net.fetchFn)).json()) as Record<string, unknown>
+    const body = await place(env)
+    expect(body).toMatchObject({ ok: true, orderNumber: 'USP-33', paymentUrl: page })
+    expect(body).not.toHaveProperty('embedUrl')
+    expect(body).not.toHaveProperty('paymentTracked')
+    expect((await place({ ...env, GIVVER_WEBHOOK_SECRET: 'whsec-test-2' })).paymentTracked).toBe(true)
+  })
+
   it("hands on a link from UPD's card route only when its mode matches the environment, and only on the store or ChargX", async () => {
     const card = (data: Record<string, unknown>) =>
       routes({ 'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { orderNumber: 'USP-21', ...data } }) })
@@ -484,11 +503,27 @@ describe('readStoreAnswer (UPD)', () => {
   })
 })
 
+describe('refusedLinkReason', () => {
+  it('names the host or what is wrong, never the path, query or sign-in part', () => {
+    expect(refusedLinkReason('https://user:secret@pay.example.com/form/tok?token=abc')).toBe('https://pay.example.com')
+    expect(refusedLinkReason('/pay/tok')).toBe('not a full address')
+    expect(refusedLinkReason(undefined)).toBe('missing')
+    expect(refusedLinkReason({ url: 'x' })).toBe('not text (object)')
+    expect(refusedLinkReason('https://chargx.io/' + 'a'.repeat(1000))).toBe('too long (1018 characters)')
+  })
+})
+
 describe('isAllowedPaymentUrl', () => {
   it("allows only https links on the store's own hosts or ChargX", () => {
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/pay-card/x', 'pcr')).toBe(true)
     expect(isAllowedPaymentUrl('https://checkout.chargx.io/x', 'upd')).toBe(true)
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/x', 'upd')).toBe(false)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards/x', 'upd')).toBe(true)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards/x', 'pcr')).toBe(false)
+    expect(isAllowedPaymentUrl('https://givver.cards/x', 'upd')).toBe(true)
+    expect(isAllowedPaymentUrl('https://evilgivver.cards/x', 'upd')).toBe(false)
+    expect(isAllowedPaymentUrl('http://dashboard.givver.cards/x', 'upd')).toBe(false)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards.evil.example/x', 'upd')).toBe(false)
     expect(isAllowedPaymentUrl('http://catalog.peptidescostarica.net/x', 'pcr')).toBe(false)
     expect(isAllowedPaymentUrl('https://evilchargx.io/x', 'pcr')).toBe(false)
     expect(isAllowedPaymentUrl('https://user@checkout.chargx.io/x', 'pcr')).toBe(false)
