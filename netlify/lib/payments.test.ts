@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { findOrderNumber, handleStatusRequest, handleWebhookRequest, type PaidRecord, type PaymentStore } from './payments.ts'
+import { findOrderNumber, GIVVER_WEBHOOK, handleStatusRequest, handleWebhookRequest, type PaidRecord, type PaymentStore } from './payments.ts'
 
 // A made-up secret; no real key appears anywhere in the repo.
 const SECRET = 'test-webhook-secret-not-real'
@@ -56,6 +56,16 @@ describe('handleWebhookRequest', () => {
     const res = await handleWebhookRequest(webhook({ type: 'payment.succeeded', data: { orderNumber: 'APP-1' } }), 'pcr', SECRET, store, NOW)
     expect(res.status).toBe(200)
     expect(store.records.get('APP-1')).toEqual({ paidAt: NOW.toISOString(), eventId: 'evt_1' })
+  })
+
+  it("records Givver's payments with its own secret, not ChargX's", async () => {
+    const store = memoryStore()
+    const event = { type: 'payment.succeeded', data: { object: { external_order_id: 'USP-MY1-AB' } } }
+    expect((await handleWebhookRequest(webhook(event), 'upd', 'givver-secret-not-real', store, NOW, GIVVER_WEBHOOK)).status).toBe(400)
+    expect(store.records.size).toBe(0)
+    const signed = webhook(event, { secret: 'givver-secret-not-real' })
+    expect((await handleWebhookRequest(signed, 'upd', 'givver-secret-not-real', store, NOW, GIVVER_WEBHOOK)).status).toBe(200)
+    expect(store.records.has('USP-MY1-AB')).toBe(true)
   })
 
   it('refuses a bad signature, a stale one, or no secret, and records nothing', async () => {

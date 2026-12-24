@@ -263,7 +263,7 @@ describe('UPD orders and their card payment', () => {
     expect(body.paymentUrl).toBeUndefined()
   })
 
-  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen and without waiting for a webhook", async () => {
+  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen, waiting for it only with Givver's own webhook", async () => {
     const page = 'https://dashboard.givver.cards/payment-form/abc'
     const net = routes({
       'https://www.usapeptidedepot.com/api/orders': () =>
@@ -272,10 +272,13 @@ describe('UPD orders and their card payment', () => {
       [page]: () => new Response('<html></html>'),
     })
     const env = { ...UPD_PAY_ENV, CHARGX_WEBHOOK_SECRET: 'whsec-test' }
-    const body = (await (await handleOrderRequest(post(updInput()), 'upd', env, 'production', net.fetchFn)).json()) as Record<string, unknown>
+    const place = async (vars: Record<string, string>) =>
+      (await (await handleOrderRequest(post(updInput()), 'upd', vars, 'production', net.fetchFn)).json()) as Record<string, unknown>
+    const body = await place(env)
     expect(body).toMatchObject({ ok: true, orderNumber: 'USP-33', paymentUrl: page })
     expect(body).not.toHaveProperty('embedUrl')
     expect(body).not.toHaveProperty('paymentTracked')
+    expect((await place({ ...env, GIVVER_WEBHOOK_SECRET: 'whsec-test-2' })).paymentTracked).toBe(true)
   })
 
   it("hands on a link from UPD's card route only when its mode matches the environment, and only on the store or ChargX", async () => {

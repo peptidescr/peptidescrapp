@@ -3510,9 +3510,11 @@ total is unchanged (`totalUsd`).
 ## UPD live card payments: the new payment page (24 December 2026, on `staging`)
 
 The first live card order seen got no Pay now: UPD's `/api/checkout/card` answered (`mode: "live"`), but its link was on
-`dashboard.givver.cards`, not on the store or ChargX, so `isAllowedPaymentUrl` dropped it. `givver.cards` and its subdomains are now allowed, for
-UPD only. The page opens in the browser, not in the app's payment sheet. These orders are not marked `paymentTracked`:
-whether our ChargX webhook hears of them isn't known, so the app doesn't wait for it and says the store confirms by
-email. UPD's developer confirmed (24 December): cards are taken by Givver, which picks the address; bank transfers use
-ChargX; they will say before changing payment company. Still to ask: which webhook reports Givver's payments.
+`dashboard.givver.cards`, not on the store or ChargX, so `isAllowedPaymentUrl` dropped it. `givver.cards` and its
+subdomains are now allowed, for UPD only. The page opens in the browser, not in the app's payment sheet. UPD's developer confirmed (24 December): cards are taken by Givver, which picks the address; bank transfers use
+ChargX; they will say before changing payment company.
+- **Paid status:** the ChargX webhook doesn't hear of Givver's payments. `/api/givver-webhook` does, once UPD adds it to
+  Givver (`payment.succeeded`) and its secret is in `GIVVER_WEBHOOK_SECRET` (udpapp, Production). Until then orders aren't
+  marked `paymentTracked`: the app says the receipt comes by email. Assumed, to confirm: Givver signs as ChargX does.
+- Website payments arrive there too: only their order number and time are kept, and nothing asks about them.
 A refused link's log line now gives its host (never its path or query).

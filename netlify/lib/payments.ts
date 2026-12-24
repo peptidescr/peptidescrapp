@@ -14,6 +14,10 @@
  * event confirms the shape, an event without one logs its field names (never
  * their values) so it can be read off the function log.
  *
+ * USA Peptide Depot's live cards are taken by Givver, not ChargX (its developer, 24 December 2026), so those events come
+ * to POST /api/givver-webhook, signed with Givver's own secret (GIVVER_WEBHOOK_SECRET, Production). It's read the same way,
+ * on the assumption that Givver signs as ChargX does; a refused event is logged with the reason.
+ *
  * Needs CHARGX_WEBHOOK_SECRET in the site's environment, per deploy context: the
  * secret of our webhook on the sandbox ChargX store (staging), or on UPD's live
  * ChargX store (production, where UPD's own /api/checkout/card starts the
@@ -95,16 +99,25 @@ function eventType(payload: Record<string, unknown>): unknown {
   return payload.type ?? payload.event ?? payload.event_type
 }
 
+/** Which company's webhook this is: its name in the log, and the variable its secret is in. */
+export interface WebhookSource {
+  log: string
+  secretName: string
+}
+export const CHARGX_WEBHOOK: WebhookSource = { log: 'chargx-webhook', secretName: 'CHARGX_WEBHOOK_SECRET' }
+export const GIVVER_WEBHOOK: WebhookSource = { log: 'givver-webhook', secretName: 'GIVVER_WEBHOOK_SECRET' }
+
 export async function handleWebhookRequest(
   req: Request,
   brand: CatalogueBrand,
   secret: string | undefined,
   store: PaymentStore,
   now: Date = new Date(),
+  source: WebhookSource = CHARGX_WEBHOOK,
 ): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
   if (!secret) {
-    console.error('chargx-webhook: CHARGX_WEBHOOK_SECRET is not set')
+    console.error(`${source.log}: ${source.secretName} is not set`)
     return new Response('not configured', { status: 503 })
   }
   const raw = await req.text()
@@ -112,7 +125,7 @@ export async function handleWebhookRequest(
 
   const check = verifyChargxWebhook(req.headers, raw, secret, now)
   if (!check.ok) {
-    console.error(`chargx-webhook: refused (${check.reason})`)
+    console.error(`${source.log}: refused (${check.reason})`)
     return new Response('Invalid signature', { status: 400 })
   }
 
@@ -120,27 +133,27 @@ export async function handleWebhookRequest(
   try {
     payload = JSON.parse(raw)
   } catch {
-    console.error('chargx-webhook: signed body is not JSON')
+    console.error(`${source.log}: signed body is not JSON`)
     return new Response('Invalid JSON', { status: 400 })
   }
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return new Response('ok')
   const type = eventType(payload as Record<string, unknown>)
   if (type !== 'payment.succeeded') {
-    console.log(`chargx-webhook: ignored ${typeof type === 'string' ? type.slice(0, 60) : 'an untyped event'}`)
+    console.log(`${source.log}: ignored ${typeof type === 'string' ? type.slice(0, 60) : 'an untyped event'}`)
     return new Response('ok')
   }
 
   const orderNumber = findOrderNumber(payload, brand)
   if (!orderNumber) {
-    console.error(`chargx-webhook: payment.succeeded without a ${ORDER_PREFIX[brand]} order number; fields: ${fieldNames(payload).join(', ')}`)
+    console.error(`${source.log}: payment.succeeded without a ${ORDER_PREFIX[brand]} order number; fields: ${fieldNames(payload).join(', ')}`)
     return new Response('ok')
   }
   const eventId = req.headers.get('webhook-id') ?? ''
   if (!(await store.get(orderNumber))) {
     await store.set(orderNumber, { paidAt: now.toISOString(), eventId: eventId.slice(0, 100) })
-    console.log(`chargx-webhook: ${orderNumber} paid`)
+    console.log(`${source.log}: ${orderNumber} paid`)
   }
-  // Answered 2xx once verified, so ChargX doesn't keep retrying an event we've read.
+  // Answered 2xx once verified, so the sender doesn't keep retrying an event we've read.
   return new Response('ok')
 }
 

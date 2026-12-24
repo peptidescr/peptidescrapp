@@ -843,12 +843,12 @@ export type OrderResponseBody =
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
 /**
- * Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. Not
- * one taken by Givver: our webhook is on UPD's ChargX store, and whether it hears of those payments isn't known.
+ * Whether a placed order's payment can be heard of here: a card payment, on a site whose webhook with the company taking
+ * it is set up. ChargX's webhook doesn't hear of Givver's payments (UPD's developer, 24 December 2026), so each has its own.
  */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
-  if (method !== 'card' || !paymentUrl || !env.CHARGX_WEBHOOK_SECRET) return undefined
-  return isGivverHost(new URL(paymentUrl).hostname) ? undefined : true
+  if (method !== 'card' || !paymentUrl) return undefined
+  return (isGivverHost(new URL(paymentUrl).hostname) ? env.GIVVER_WEBHOOK_SECRET : env.CHARGX_WEBHOOK_SECRET) ? true : undefined
 }
 
 function reply(body: OrderResponseBody, status: number): Response {
