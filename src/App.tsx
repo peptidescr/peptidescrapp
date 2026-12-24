@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'motion/react'
 import { Loader2 } from 'lucide-react'
@@ -8,6 +8,7 @@ import { TabBar } from './components/TabBar'
 import { Toaster } from './components/ui/sonner'
 import { LEGAL_VERSION } from './content/legal'
 import { BRAND } from './brand'
+import { lazyScreen } from './lib/lazyScreen'
 import { maybeCreateDailySnapshot } from './lib/backup'
 import { backStack } from './lib/backStack'
 import { pageForTarget, takeOpenTarget } from './lib/deepLinks'
@@ -49,15 +50,6 @@ import { THEME_SWITCHING_ENABLED } from './lib/theme'
 import { useTheme } from './lib/useTheme'
 import { updateSettings, useSettings } from './lib/useSettings'
 import { HomeScreen } from './screens/HomeScreen'
-import { CalculatorScreen } from './screens/CalculatorScreen'
-import { LegalGate, OnboardingScreen } from './screens/OnboardingScreen'
-import { ProtocolsScreen } from './screens/ProtocolsScreen'
-import { HistoryScreen } from './screens/HistoryScreen'
-import { ProgressScreen } from './screens/ProgressScreen'
-import { ReferScreen } from './screens/ReferScreen'
-import { RewardsScreen } from './screens/RewardsScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
-import { ShopScreen } from './screens/ShopScreen'
 import { TodayView } from './screens/TodayView'
 import { ToolsScreen } from './screens/ToolsScreen'
 import { TrackScreen } from './screens/TrackScreen'
@@ -75,7 +67,27 @@ const STORE_ENABLED = BRAND.features.store
  * on its own, so its animation library and fonts never weigh on the app.
  */
 const SIGN_IN_REQUIRED = STORE_SIGN_IN
-const WelcomeOnboarding = lazy(() => import('./components/welcome/WelcomeOnboarding'))
+const WelcomeOnboarding = lazyScreen(() => import('./components/welcome/WelcomeOnboarding').then((m) => m.default))
+
+/**
+ * Every screen but Home and Today (what most visits open) loads on its own, so the app starts sooner. The rest are
+ * fetched once the phone is idle, and the service worker keeps them all for offline use.
+ */
+const CalculatorScreen = lazyScreen(() => import('./screens/CalculatorScreen').then((m) => m.CalculatorScreen))
+const ProtocolsScreen = lazyScreen(() => import('./screens/ProtocolsScreen').then((m) => m.ProtocolsScreen))
+const HistoryScreen = lazyScreen(() => import('./screens/HistoryScreen').then((m) => m.HistoryScreen))
+const ProgressScreen = lazyScreen(() => import('./screens/ProgressScreen').then((m) => m.ProgressScreen))
+const ReferScreen = lazyScreen(() => import('./screens/ReferScreen').then((m) => m.ReferScreen))
+const RewardsScreen = lazyScreen(() => import('./screens/RewardsScreen').then((m) => m.RewardsScreen))
+const SettingsScreen = lazyScreen(() => import('./screens/SettingsScreen').then((m) => m.SettingsScreen))
+const ShopScreen = lazyScreen(() => import('./screens/ShopScreen').then((m) => m.ShopScreen))
+const OnboardingScreen = lazyScreen(() => import('./screens/OnboardingScreen').then((m) => m.OnboardingScreen))
+const LegalGate = lazyScreen(() => import('./screens/OnboardingScreen').then((m) => m.LegalGate))
+const TAB_SCREENS = [CalculatorScreen, ProtocolsScreen, HistoryScreen, ProgressScreen, ReferScreen, RewardsScreen, SettingsScreen, ShopScreen]
+const PRELOAD_AFTER_MS = 1_500
+
+const BLANK_PAGE = <div className="min-h-dvh bg-background" />
+
 /** After a sign-in, how long to wait for the account's data before going on with the phone's. */
 const SYNC_WAIT_MS = 10_000
 
@@ -271,6 +283,15 @@ function App() {
     if (gate === 'greeting') forgetJustSignedUp()
   }, [gate])
 
+  // The other tabs' code, once the first screen has settled, so opening one is instant.
+  useEffect(() => {
+    if (gate !== 'app') return
+    const timer = setTimeout(() => {
+      for (const screen of TAB_SCREENS) void screen.preload()
+    }, PRELOAD_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [gate])
+
   // Just signed in: wait (a few seconds at most) for the account's data to come down, so a new phone gets the
   // customer's settings and protocols back and skips the setup wizard, then decide from the settings as they are now.
   useEffect(() => {
@@ -402,7 +423,7 @@ function App() {
 
   if (gate === 'signin' || gate === 'greeting') {
     return (
-      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+      <Suspense fallback={BLANK_PAGE}>
         <WelcomeOnboarding
           mode={gate === 'greeting' ? 'greeting' : 'intro'}
           googleProblem={googleProblem}
@@ -417,17 +438,23 @@ function App() {
 
   if (gate === 'onboarding') {
     return (
-      <OnboardingScreen
-        onComplete={(protocolId) => {
-          setGate('app')
-          if (protocolId) openCalculatorFor(protocolId)
-        }}
-      />
+      <Suspense fallback={BLANK_PAGE}>
+        <OnboardingScreen
+          onComplete={(protocolId) => {
+            setGate('app')
+            if (protocolId) openCalculatorFor(protocolId)
+          }}
+        />
+      </Suspense>
     )
   }
 
   if (gate === 'legalReaccept') {
-    return <LegalGate onAccept={() => setGate('app')} />
+    return (
+      <Suspense fallback={BLANK_PAGE}>
+        <LegalGate onAccept={() => setGate('app')} />
+      </Suspense>
+    )
   }
 
   // Home's hero band carries the back arrow, the bell and Settings itself, and
@@ -468,73 +495,75 @@ function App() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.15 }}
         >
-          {page.tab === 'home' && (
-            <HomeScreen
-              onBack={backArrow}
-              onNavigateToSettings={() => navigate(tabPage('settings'))}
-              onNavigateToProtocols={() => navigate(trackPage('protocols'))}
-              onNavigateToCalculator={() => navigate(tabPage('tools'))}
-              onNavigateToProgress={() => navigate(trackPage('progress'))}
-              onNavigateToRewards={() => navigate(tabPage('rewards'))}
-              onNavigateToRefer={() => navigate({ tab: 'rewards', view: 'refer' })}
-              onOpenProtocol={openProtocolEditor}
-              onToggleTheme={toggleTheme}
-              resolvedTheme={resolvedTheme}
-            />
-          )}
-          {page.tab === 'track' && (
-            <TrackScreen page={page} onSelectSegment={selectSegment}>
-              {page.segment === 'today' && (
-                <div className="px-4 pb-6">
-                  <TodayView
-                    onNavigateToProtocols={() => selectSegment('protocols')}
-                    onNavigateToHistory={() => selectSegment('history')}
-                    onNavigateToProgress={() => selectSegment('progress')}
+          <Suspense fallback={BLANK_PAGE}>
+            {page.tab === 'home' && (
+              <HomeScreen
+                onBack={backArrow}
+                onNavigateToSettings={() => navigate(tabPage('settings'))}
+                onNavigateToProtocols={() => navigate(trackPage('protocols'))}
+                onNavigateToCalculator={() => navigate(tabPage('tools'))}
+                onNavigateToProgress={() => navigate(trackPage('progress'))}
+                onNavigateToRewards={() => navigate(tabPage('rewards'))}
+                onNavigateToRefer={() => navigate({ tab: 'rewards', view: 'refer' })}
+                onOpenProtocol={openProtocolEditor}
+                onToggleTheme={toggleTheme}
+                resolvedTheme={resolvedTheme}
+              />
+            )}
+            {page.tab === 'track' && (
+              <TrackScreen page={page} onSelectSegment={selectSegment}>
+                {page.segment === 'today' && (
+                  <div className="px-4 pb-6">
+                    <TodayView
+                      onNavigateToProtocols={() => selectSegment('protocols')}
+                      onNavigateToHistory={() => selectSegment('history')}
+                      onNavigateToProgress={() => selectSegment('progress')}
+                      onOpenProtocol={openProtocolEditor}
+                    />
+                  </div>
+                )}
+                {page.segment === 'protocols' && (
+                  <ProtocolsScreen
+                    view={page.view}
+                    onNavigate={(view, leaving) => navigate({ tab: 'track', segment: 'protocols', view }, leaving)}
+                    onBack={goBack}
+                    onReconstitute={openCalculatorFor}
+                  />
+                )}
+                {page.segment === 'history' && (
+                  <HistoryScreen
+                    editingId={page.editLogId}
+                    onEditLog={(editLogId) => navigate({ tab: 'track', segment: 'history', editLogId })}
+                    onBack={() => goBack()}
                     onOpenProtocol={openProtocolEditor}
                   />
-                </div>
-              )}
-              {page.segment === 'protocols' && (
-                <ProtocolsScreen
-                  view={page.view}
-                  onNavigate={(view, leaving) => navigate({ tab: 'track', segment: 'protocols', view }, leaving)}
-                  onBack={goBack}
-                  onReconstitute={openCalculatorFor}
+                )}
+                {page.segment === 'progress' && <ProgressScreen />}
+              </TrackScreen>
+            )}
+            {page.tab === 'tools' && (
+              <ToolsScreen tool={page.tool} onSelectTool={(tool) => navigate({ tab: 'tools', tool })}>
+                <CalculatorScreen
+                  protocolId={page.protocolId}
+                  onCreateProtocol={(compoundId) =>
+                    navigate({ tab: 'track', segment: 'protocols', view: { kind: 'form', compoundId } })
+                  }
+                  // Only the new-protocol flow (save, then reconstitute) ends at Home,
+                  // with its pages dropped so back doesn't return into it; opening the
+                  // calculator on its own stays where the user put it.
+                  onSavedToProtocol={page.protocolId ? () => navigate(HOME, (p) => p.tab !== 'home') : undefined}
                 />
-              )}
-              {page.segment === 'history' && (
-                <HistoryScreen
-                  editingId={page.editLogId}
-                  onEditLog={(editLogId) => navigate({ tab: 'track', segment: 'history', editLogId })}
-                  onBack={() => goBack()}
-                  onOpenProtocol={openProtocolEditor}
-                />
-              )}
-              {page.segment === 'progress' && <ProgressScreen />}
-            </TrackScreen>
-          )}
-          {page.tab === 'tools' && (
-            <ToolsScreen tool={page.tool} onSelectTool={(tool) => navigate({ tab: 'tools', tool })}>
-              <CalculatorScreen
-                protocolId={page.protocolId}
-                onCreateProtocol={(compoundId) =>
-                  navigate({ tab: 'track', segment: 'protocols', view: { kind: 'form', compoundId } })
-                }
-                // Only the new-protocol flow (save, then reconstitute) ends at Home,
-                // with its pages dropped so back doesn't return into it; opening the
-                // calculator on its own stays where the user put it.
-                onSavedToProtocol={page.protocolId ? () => navigate(HOME, (p) => p.tab !== 'home') : undefined}
-              />
-            </ToolsScreen>
-          )}
-          {page.tab === 'shop' && <ShopScreen />}
-          {page.tab === 'rewards' &&
-            (page.view === 'refer' ? (
-              <ReferScreen onUseCredit={() => navigate(HOME)} />
-            ) : (
-              <RewardsScreen onOpenRefer={() => navigate({ tab: 'rewards', view: 'refer' })} />
-            ))}
-          {page.tab === 'settings' && <SettingsScreen />}
+              </ToolsScreen>
+            )}
+            {page.tab === 'shop' && <ShopScreen />}
+            {page.tab === 'rewards' &&
+              (page.view === 'refer' ? (
+                <ReferScreen onUseCredit={() => navigate(HOME)} />
+              ) : (
+                <RewardsScreen onOpenRefer={() => navigate({ tab: 'rewards', view: 'refer' })} />
+              ))}
+            {page.tab === 'settings' && <SettingsScreen />}
+          </Suspense>
         </motion.div>
       </AnimatePresence>
       <TabBar
