@@ -1,17 +1,18 @@
 /**
  * A pretend store for clicking through checkout on a local dev server
- * (vite.config.ts serves it only when STORE_CHECKOUT_MOCK=1). It answers the
+ * (vite.config.ts serves it only when STORE_CHECKOUT_MOCK is set). It answers the
  * order request the way the stores do (UPD in the shape its own website reads;
  * PCR's quote and order as its developer documented them), the rewards, and
  * ChargX's payment request with a pretend form on the same local server. No
  * order, payment or account call leaves this machine; the one thing read for
  * real is Peptides CR's public product list (read-only), which its order needs
- * to name and price the items. Never imported by a Netlify function.
+ * to name and price the items (given `products`, those are used and nothing at all is
+ * read). Never imported by a Netlify function.
  *
  * Orders it "places" count as paid a few seconds later, so the app's
  * waiting-for-payment state can be seen to finish.
  */
-import type { FetchLike } from './catalogue.ts'
+import type { FetchLike, StoreProduct } from './catalogue.ts'
 import type { PaymentStore } from './payments.ts'
 import { SAMPLE_REWARDS } from '../../src/lib/store/rewardsSample.ts'
 
@@ -37,12 +38,16 @@ export function mockPaymentFormHtml(search: URLSearchParams): string {
 
 const PAID_AFTER_MS = 8000
 
-export function mockStore(): { fetchFn: FetchLike; payments: PaymentStore } {
+export function mockStore(products?: readonly StoreProduct[]): { fetchFn: FetchLike; payments: PaymentStore } {
   const placedAt = new Map<string, number>()
   let next = 1000
 
   const fetchFn: FetchLike = async (url, init) => {
     // PCR's public product list: read for real (read-only), so the cart's products can be named and priced.
+    if (url === PCR_PRODUCTS && products) {
+      const listed = products.map((p) => ({ name: p.name, slug: p.slug, in_stock: true, price: p.price?.amount }))
+      return Response.json({ data: { products: listed } })
+    }
     if (url === PCR_PRODUCTS) return fetch(PCR_PRODUCTS, { headers: { Accept: 'application/json' } })
     // A token whose first part is "expired" is refused, to try the app's refresh-and-retry.
     const token = init?.headers?.Authorization?.replace(/^Bearer /, '')

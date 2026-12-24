@@ -78,10 +78,16 @@ function mockCatalogue(brand: 'pcr' | 'upd'): CatalogueResponse {
 }
 
 function catalogueApi(brand: BrandConfig): Plugin {
-  const mock = process.env.STORE_CHECKOUT_MOCK === '1'
+  // 'offline' (the browser tests, playwright.config.ts): the sample products too, so not even a product list is read.
+  const offline = process.env.STORE_CHECKOUT_MOCK === 'offline'
+  const mock = offline || process.env.STORE_CHECKOUT_MOCK === '1'
   const catalogueBrand = toCatalogueBrand(brand.id)
   const serve = ({ middlewares }: { middlewares: Connect.Server }) => {
     middlewares.use('/api/catalogue', (_req, res) => {
+      if (offline) {
+        res.setHeader('Content-Type', 'application/json')
+        return res.end(JSON.stringify(mockCatalogue(catalogueBrand)))
+      }
       void handleCatalogueRequest(catalogueBrand, fetch).then(async (response) => {
         if (mock && !response.ok) {
           // The store's real list is unavailable (Peptides CR's, November 2026): sample products from the test
@@ -101,8 +107,8 @@ function catalogueApi(brand: BrandConfig): Plugin {
       })
     })
     if (!mock) return
-    // STORE_CHECKOUT_MOCK=1 only: orders go to a pretend store (netlify/lib/mockStore.ts), never a real one.
-    const store = mockStore()
+    // STORE_CHECKOUT_MOCK only: orders go to a pretend store (netlify/lib/mockStore.ts), never a real one.
+    const store = mockStore(offline ? mockCatalogue(catalogueBrand).products : undefined)
     const toRequest = async (req: Connect.IncomingMessage): Promise<Request> => {
       const chunks: Buffer[] = []
       for await (const chunk of req) chunks.push(chunk as Buffer)
