@@ -441,10 +441,13 @@ export type StoreAnswer =
 
 const ORDER_NUMBER = /^[A-Za-z0-9-]{3,40}$/
 
-/** Where a payment link may point: the store's own sites, or ChargX's. Anything else is dropped. */
+/** Where UPD's live card links point since December 2026 (seen 24 December in its card route's answer). This host only. */
+const UPD_CARD_HOST = 'dashboard.givver.cards'
+
+/** Where a payment link may point: the store's own sites, its card page, or ChargX's. Anything else is dropped. */
 const PAYMENT_HOSTS: Record<CatalogueBrand, readonly string[]> = {
   pcr: ['catalog.peptidescostarica.net', 'peptidescostarica.net', 'www.peptidescostarica.net'],
-  upd: ['www.usapeptidedepot.com', 'usapeptidedepot.com'],
+  upd: ['www.usapeptidedepot.com', 'usapeptidedepot.com', UPD_CARD_HOST],
 }
 
 export function isAllowedPaymentUrl(value: unknown, brand: CatalogueBrand): value is string {
@@ -833,9 +836,13 @@ export type OrderResponseBody =
   | { ok: true; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; embedUrl?: string; paymentTracked?: true }
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
-/** Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. */
+/**
+ * Whether a placed order's payment can be heard of here: a card payment, on a site whose ChargX webhook is set up. Not
+ * one taken on UPD_CARD_HOST: our webhook is on UPD's ChargX store, and whether it hears of those payments isn't known.
+ */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
-  return method === 'card' && paymentUrl && env.CHARGX_WEBHOOK_SECRET ? true : undefined
+  if (method !== 'card' || !paymentUrl || !env.CHARGX_WEBHOOK_SECRET) return undefined
+  return new URL(paymentUrl).hostname === UPD_CARD_HOST ? undefined : true
 }
 
 function reply(body: OrderResponseBody, status: number): Response {

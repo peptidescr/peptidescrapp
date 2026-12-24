@@ -263,6 +263,21 @@ describe('UPD orders and their card payment', () => {
     expect(body.paymentUrl).toBeUndefined()
   })
 
+  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen and without waiting for a webhook", async () => {
+    const page = 'https://dashboard.givver.cards/payment-form/abc'
+    const net = routes({
+      'https://www.usapeptidedepot.com/api/orders': () =>
+        Response.json({ data: { order: { orderNumber: 'USP-33', grandTotal: 50 }, payment: { token: 'pay-token' } } }, { status: 201 }),
+      'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { paymentUrl: page, orderNumber: 'USP-33', mode: 'live' } }),
+      [page]: () => new Response('<html></html>'),
+    })
+    const env = { ...UPD_PAY_ENV, CHARGX_WEBHOOK_SECRET: 'whsec-test' }
+    const body = (await (await handleOrderRequest(post(updInput()), 'upd', env, 'production', net.fetchFn)).json()) as Record<string, unknown>
+    expect(body).toMatchObject({ ok: true, orderNumber: 'USP-33', paymentUrl: page })
+    expect(body).not.toHaveProperty('embedUrl')
+    expect(body).not.toHaveProperty('paymentTracked')
+  })
+
   it("hands on a link from UPD's card route only when its mode matches the environment, and only on the store or ChargX", async () => {
     const card = (data: Record<string, unknown>) =>
       routes({ 'https://www.usapeptidedepot.com/api/checkout/card': () => Response.json({ data: { orderNumber: 'USP-21', ...data } }) })
@@ -500,6 +515,10 @@ describe('isAllowedPaymentUrl', () => {
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/pay-card/x', 'pcr')).toBe(true)
     expect(isAllowedPaymentUrl('https://checkout.chargx.io/x', 'upd')).toBe(true)
     expect(isAllowedPaymentUrl('https://catalog.peptidescostarica.net/x', 'upd')).toBe(false)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards/x', 'upd')).toBe(true)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards/x', 'pcr')).toBe(false)
+    expect(isAllowedPaymentUrl('https://givver.cards/x', 'upd')).toBe(false)
+    expect(isAllowedPaymentUrl('https://dashboard.givver.cards.evil.example/x', 'upd')).toBe(false)
     expect(isAllowedPaymentUrl('http://catalog.peptidescostarica.net/x', 'pcr')).toBe(false)
     expect(isAllowedPaymentUrl('https://evilchargx.io/x', 'pcr')).toBe(false)
     expect(isAllowedPaymentUrl('https://user@checkout.chargx.io/x', 'pcr')).toBe(false)

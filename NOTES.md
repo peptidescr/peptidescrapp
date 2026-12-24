@@ -3506,3 +3506,12 @@ UPD's quote splits a winning deal in two: `volumeDiscount`, then `dealSaving`, t
 showed "Volume discount -$158" and "Christmas -$42". The store gives one or the other, never both, so when there is a
 `dealSaving` the app now shows their sum as the deal's line (-$200). With none, the volume discount shows alone. The
 total is unchanged (`totalUsd`).
+
+## UPD live card payments: the new payment page (24 December 2026, on `staging`)
+
+The first live card order seen got no Pay now: UPD's `/api/checkout/card` answered (`mode: "live"`), but its link was on
+`dashboard.givver.cards`, not on the store or ChargX, so `isAllowedPaymentUrl` dropped it. That one host is now allowed, for
+UPD only. The page opens in the browser, not in the app's payment sheet. These orders are not marked `paymentTracked`:
+whether our ChargX webhook hears of them isn't known, so the app doesn't wait for it and says the store confirms by
+email. To ask UPD: is the domain its own choice for all live links, and which webhook reports those payments?
+A refused link's log line now gives its host (never its path or query).
