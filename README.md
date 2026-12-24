@@ -40,9 +40,6 @@ checks on every pull request (`.github/workflows/checks.yml`): merge only when *
 real store, so they can't notice a store or a payment company changing something on its side: after a change to
 checkout, place one agreed test order.
 
-If **injected-code** fails, don't open, lint or run the file it names: put back the last clean version of it from
-GitHub's website first.
-
 ## Build
 
 ```sh
