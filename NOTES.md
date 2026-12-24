@@ -3544,3 +3544,5 @@ orders, prices or payments work; every screen was compared before and after, pix
   built.
 - **Left as they are:** the large files (the checkout sheet, the protocols screen, the order function). Development tools
   have known vulnerabilities (`npm audit`); what customers download has none (`npm audit --omit=dev`).
+- **Working with Claude Code:** `CLAUDE.md`, `.claude/skills/verify` and `docs/PRODUCT.md`, `DESIGN.md`, `SECURITY.md` hold the
+  rules already agreed. Keep them short; a correction made twice belongs there.
