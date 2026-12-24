@@ -263,7 +263,7 @@ describe('UPD orders and their card payment', () => {
     expect(body.paymentUrl).toBeUndefined()
   })
 
-  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen, waiting for it only with Givver's own webhook", async () => {
+  it("hands on UPD's live card page (dashboard.givver.cards), opened full-screen, waiting for it only once Givver's webhook secret is set", async () => {
     const page = 'https://dashboard.givver.cards/payment-form/abc'
     const net = routes({
       'https://www.usapeptidedepot.com/api/orders': () =>

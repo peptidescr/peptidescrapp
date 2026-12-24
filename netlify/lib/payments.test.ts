@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { findOrderNumber, GIVVER_WEBHOOK, handleStatusRequest, handleWebhookRequest, type PaidRecord, type PaymentStore } from './payments.ts'
+import { findOrderNumber, handleStatusRequest, handleWebhookRequest, type PaidRecord, type PaymentStore } from './payments.ts'
 
 // A made-up secret; no real key appears anywhere in the repo.
 const SECRET = 'test-webhook-secret-not-real'
@@ -53,34 +53,40 @@ describe('findOrderNumber: ChargX\'s documented reference', () => {
 describe('handleWebhookRequest', () => {
   it('records a verified payment.succeeded as paid', async () => {
     const store = memoryStore()
-    const res = await handleWebhookRequest(webhook({ type: 'payment.succeeded', data: { orderNumber: 'APP-1' } }), 'pcr', SECRET, store, NOW)
+    const res = await handleWebhookRequest(webhook({ type: 'payment.succeeded', data: { orderNumber: 'APP-1' } }), 'pcr', [SECRET], store, NOW)
     expect(res.status).toBe(200)
     expect(store.records.get('APP-1')).toEqual({ paidAt: NOW.toISOString(), eventId: 'evt_1' })
   })
 
-  it("records Givver's payments with its own secret, not ChargX's", async () => {
+  it('accepts an event signed with either secret (ChargX or Givver), and no other', async () => {
     const store = memoryStore()
-    const event = { type: 'payment.succeeded', data: { object: { external_order_id: 'USP-MY1-AB' } } }
-    expect((await handleWebhookRequest(webhook(event), 'upd', 'givver-secret-not-real', store, NOW, GIVVER_WEBHOOK)).status).toBe(400)
-    expect(store.records.size).toBe(0)
-    const signed = webhook(event, { secret: 'givver-secret-not-real' })
-    expect((await handleWebhookRequest(signed, 'upd', 'givver-secret-not-real', store, NOW, GIVVER_WEBHOOK)).status).toBe(200)
-    expect(store.records.has('USP-MY1-AB')).toBe(true)
+    const GIVVER = 'givver-secret-not-real'
+    const paid = (order: string) => ({ type: 'payment.succeeded', data: { object: { external_order_id: order } } })
+    const send = async (order: string, secret: string, known: (string | undefined)[]) =>
+      (await handleWebhookRequest(webhook(paid(order), { secret }), 'upd', known, store, NOW)).status
+    expect(await send('USP-CHARGX', SECRET, [SECRET, GIVVER])).toBe(200)
+    expect(await send('USP-GIVVER', GIVVER, [SECRET, GIVVER])).toBe(200)
+    expect(await send('USP-ONLY', GIVVER, [undefined, GIVVER])).toBe(200)
+    expect(await send('USP-WRONG', 'another-secret', [SECRET, GIVVER])).toBe(400)
+    // Before Givver's secret is set, its events are refused and ChargX's still go through.
+    expect(await send('USP-EARLY', GIVVER, [SECRET, undefined])).toBe(400)
+    expect(await send('USP-STILL', SECRET, [SECRET, undefined])).toBe(200)
+    expect([...store.records.keys()]).toEqual(['USP-CHARGX', 'USP-GIVVER', 'USP-ONLY', 'USP-STILL'])
   })
 
   it('refuses a bad signature, a stale one, or no secret, and records nothing', async () => {
     const store = memoryStore()
     const event = { type: 'payment.succeeded', orderNumber: 'APP-1' }
-    expect((await handleWebhookRequest(webhook(event, { secret: 'wrong' }), 'pcr', SECRET, store, NOW)).status).toBe(400)
-    expect((await handleWebhookRequest(webhook(event, { ts: String(Number(TS) - 3600) }), 'pcr', SECRET, store, NOW)).status).toBe(400)
-    expect((await handleWebhookRequest(webhook(event), 'pcr', undefined, store, NOW)).status).toBe(503)
+    expect((await handleWebhookRequest(webhook(event, { secret: 'wrong' }), 'pcr', [SECRET], store, NOW)).status).toBe(400)
+    expect((await handleWebhookRequest(webhook(event, { ts: String(Number(TS) - 3600) }), 'pcr', [SECRET], store, NOW)).status).toBe(400)
+    expect((await handleWebhookRequest(webhook(event), 'pcr', [undefined, undefined], store, NOW)).status).toBe(503)
     expect(store.records.size).toBe(0)
   })
 
   it('ignores other events and events with no order number, without failing them', async () => {
     const store = memoryStore()
-    expect((await handleWebhookRequest(webhook({ type: 'payment.failed', orderNumber: 'APP-1' }), 'pcr', SECRET, store, NOW)).status).toBe(200)
-    expect((await handleWebhookRequest(webhook({ type: 'payment.succeeded', amount: 300 }), 'pcr', SECRET, store, NOW)).status).toBe(200)
+    expect((await handleWebhookRequest(webhook({ type: 'payment.failed', orderNumber: 'APP-1' }), 'pcr', [SECRET], store, NOW)).status).toBe(200)
+    expect((await handleWebhookRequest(webhook({ type: 'payment.succeeded', amount: 300 }), 'pcr', [SECRET], store, NOW)).status).toBe(200)
     expect(store.records.size).toBe(0)
   })
 })

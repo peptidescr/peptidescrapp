@@ -843,8 +843,8 @@ export type OrderResponseBody =
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unconfirmed' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
 /**
- * Whether a placed order's payment can be heard of here: a card payment, on a site whose webhook with the company taking
- * it is set up. ChargX's webhook doesn't hear of Givver's payments (UPD's developer, 24 December 2026), so each has its own.
+ * Whether a placed order's payment can be heard of here: a card payment, on a site that has the webhook secret of the
+ * company taking it. ChargX doesn't report Givver's payments (UPD's developer, 24 December 2026), so each has its own.
  */
 function tracked(env: Record<string, string | undefined>, method: PaymentMethod, paymentUrl: string | undefined): true | undefined {
   if (method !== 'card' || !paymentUrl) return undefined
