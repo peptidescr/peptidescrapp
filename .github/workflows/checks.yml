@@ -1,4 +1,6 @@
-# Runs on every pull request and every push to staging. `main` only accepts a pull request once "checks" passes.
+# Runs on every pull request; `main` only accepts one once "checks" passes. (A push to staging was already checked on
+# the computer it came from: .githooks.) It runs once more on `main` after a merge, which nobody waits for: that also
+# saves the installed packages where every later pull request can find them.
 # No secrets, read-only access, and actions pinned to exact commits: nothing here can publish or change anything.
 name: checks
 
@@ -6,7 +8,7 @@ on:
   pull_request:
     branches: [main, staging]
   push:
-    branches: [staging]
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,9 +35,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+      # The installed packages, kept for as long as package-lock.json stays the same.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: packages
+        with:
+          path: node_modules
+          key: packages-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       # Packages' own install scripts never run: nothing here needs them.
-      - run: npm ci --ignore-scripts
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
       - run: npm run build
