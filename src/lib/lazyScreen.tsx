@@ -9,10 +9,22 @@ export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P
   let loaded: ComponentType<P> | undefined
   const fetchScreen = async () => (loaded ??= await load())
 
+  /** Fetches the code early. A failure here is silent: the screen tries again when it's opened. */
+  const preload = () => fetchScreen().then(
+    () => undefined,
+    () => undefined,
+  )
+
   const Lazy = lazy(async () => {
     try {
       return { default: await fetchScreen() }
     } catch (error) {
+      // No connection: reloading would lose the working app. The other tabs carry on, and this screen loads once it's back.
+      if (!navigator.onLine) {
+        await new Promise((resolve) => window.addEventListener('online', resolve, { once: true }))
+        await preload()
+        if (loaded) return { default: loaded }
+      }
       // A file from before an update: wait for the reload rather than show an error on the way out.
       if (reloadOnce()) return new Promise<never>(() => {})
       throw error
@@ -25,10 +37,5 @@ export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P
     return <Shown {...props} />
   }
 
-  /** Fetches the code early. A failure here is silent: the screen tries again when it's opened. */
-  const preload = () => fetchScreen().then(
-    () => undefined,
-    () => undefined,
-  )
   return Object.assign(Screen, { preload })
 }

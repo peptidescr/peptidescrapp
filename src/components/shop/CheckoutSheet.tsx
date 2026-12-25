@@ -181,7 +181,7 @@ export function CheckoutSheet({
   const invalid = showErrors ? firstInvalidField(effective, BRAND.id) : null
 
   // The store's own total, asked for once the details are complete (the research box aside) and again when anything
-  // that could change the price does: the products, payment, points and credit, or the address.
+  // that could change the answer does: the products, payment, points and credit, or the customer's details.
   const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
   // The promo code, once it's a well-formed code (the store checks it; one it refuses shows its message, see promoAnswer).
   const quotePromo = PROMO_ENABLED ? (cleanPromoCode(promo) ?? '') : ''
@@ -192,6 +192,8 @@ export function CheckoutSheet({
           effective.paymentMethod,
           quoteRedeem ?? null,
           quotePromo,
+          // The store checks these too, so a refusal about one of them goes once it's fixed.
+          [effective.name, effective.phone, effective.email, effective.idNumber].map((v) => v.trim()),
           [effective.line1, effective.line2, effective.city, effective.region, effective.postalCode].map((v) => v.trim()),
           locale,
         ])
@@ -213,8 +215,15 @@ export function CheckoutSheet({
     )
   })
   const quotedTotal = quote?.status === 'ready' ? formatPrice({ currency: quote.totals.currency, amount: quote.totals.total }, locale) : null
-  // The store won't take the order as it is: its message shows straight away, not only after Place order.
-  const shownProblem: Problem | null = quote?.status === 'refused' ? { kind: 'refused', message: quote.message } : problem
+  // The store won't take the order as it is: its message shows straight away, not only after Place order. What went
+  // wrong with Place order itself comes first, until the customer changes something.
+  const shownProblem: Problem | null = problem ?? (quote?.status === 'refused' ? { kind: 'refused', message: quote.message } : null)
+  const choices = JSON.stringify([view.lines.map(({ line }) => [line.ref, line.qty]), useCredit, usePoints, chosenRewards, promo])
+  const [problemChoices, setProblemChoices] = useState(choices)
+  if (choices !== problemChoices) {
+    setProblemChoices(choices)
+    setProblem(null)
+  }
   // What the store said about the code, under the code box, a moment after it's typed: refused (the store's message;
   // the total shown is then without the code), or not used because the store's deal saves more (Peptides CR's rule).
   const promoAnswer = quote?.status === 'ready' && quotePromo ? quote.promo : undefined
@@ -415,7 +424,7 @@ export function CheckoutSheet({
               {view.lines.length > 0 && <p className="text-xs leading-relaxed text-muted-foreground">{t('checkout.storePrices', { store: BRAND.store.name })}</p>}
             </SheetBody>
             <Footer>
-              <ProblemNote problem={quote?.status === 'refused' ? shownProblem : null} />
+              <ProblemNote problem={quote?.status === 'refused' ? { kind: 'refused', message: quote.message } : null} />
               <Button fullWidth disabled={view.lines.length === 0} onClick={() => setStep('details')}>
                 {t('checkout.continue')}
               </Button>
