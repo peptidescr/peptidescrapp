@@ -23,21 +23,18 @@ import { useSyncExternalStore } from 'react'
 import type { HistoryEntry, ReferralActivity, StoreAccount, TierStatus } from './account'
 import type { FixedReward, ReferralMilestone, ReferralRules, StoreRules, TierRule } from './rules'
 import { onStoreCustomerChange, refreshStoreSession, storeAccessToken, STORE_SIGN_IN, type StoreCustomer } from './session'
+import { isRecord } from '../untrusted'
 
 /** 'not-set-up': UPD answered `configured: false` (rewards not set up on the store yet). */
-export type RewardsStatus = 'none' | 'loading' | 'ready' | 'unavailable' | 'expired' | 'not-set-up'
+type RewardsStatus = 'none' | 'loading' | 'ready' | 'unavailable' | 'expired' | 'not-set-up'
 
-export interface RewardsState {
+interface RewardsState {
   status: RewardsStatus
   /** The account, once read (kept while a later read is under way). */
   account: StoreAccount | null
 }
 
 type Rec = Record<string, unknown>
-
-function isRecord(value: unknown): value is Rec {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** The first of these fields that is a finite number. */
 function num(record: Rec, ...keys: string[]): number | undefined {

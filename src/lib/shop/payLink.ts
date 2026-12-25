@@ -5,8 +5,9 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { storeAccessToken } from '../store/session'
+import { isRecord } from '../untrusted'
 
-export type PayLinkState =
+type PayLinkState =
   | { status: 'loading' }
   | { status: 'ready'; paymentUrl: string }
   /** PCR said the order can't be paid now: `code` (already_paid, payment_in_progress…) and its message, if any. */
@@ -15,10 +16,6 @@ export type PayLinkState =
   | { status: 'signedOut' }
   /** No answer (offline, PCR down): worth another try. */
   | { status: 'failed' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** Reads /api/orders/pay's answer (PayLinkReply). */
 export function readPayLinkReply(body: unknown): PayLinkState {
@@ -42,7 +39,7 @@ export function readPayLinkReply(body: unknown): PayLinkState {
   return { status: 'failed' }
 }
 
-export async function fetchPayLink(orderNumber: string, lang: 'es' | 'en', fetchFn: typeof fetch = fetch): Promise<PayLinkState> {
+async function fetchPayLink(orderNumber: string, lang: 'es' | 'en', fetchFn: typeof fetch = fetch): Promise<PayLinkState> {
   const token = await storeAccessToken()
   if (!token) return { status: 'signedOut' }
   try {

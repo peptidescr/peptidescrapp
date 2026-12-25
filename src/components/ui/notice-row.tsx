@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
  * - 'info': a calm heads-up or invitation (a titration step, turn on reminders);
  * - 'due': a dose to take; 'missed': one that was due earlier.
  */
-export type NoticeTone = 'warn' | 'info' | 'due' | 'missed'
+type NoticeTone = 'warn' | 'info' | 'due' | 'missed'
 
 const TILE: Record<NoticeTone, string> = {
   warn: 'bg-brand-warn-lt text-brand-warn',

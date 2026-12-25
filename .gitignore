@@ -27,6 +27,11 @@ dev-dist
 *.sln
 *.sw?
 
+# Browser tests (playwright.config.ts)
+e2e/.dist
+test-results
+playwright-report
+
 # Secrets (VAPID private key etc.) — never commit; see .env.example
 .env
 .env.*

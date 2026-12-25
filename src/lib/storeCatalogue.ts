@@ -35,6 +35,7 @@ import {
 import { STORE_ALIASES } from '../content/storeAliases'
 import { db } from './db'
 import { sanitizeText } from './sanitize'
+import { httpsUrl, isRecord } from './untrusted'
 
 /** Mirrors netlify/lib/catalogue.ts's StoreProduct — the app and functions are separate builds. */
 export interface StoreProduct {
@@ -56,23 +57,10 @@ const REFRESH_AFTER_MS = 60 * 60 * 1000
 // Response validation
 // ---------------------------------------------------------------------------
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function cleanText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const text = sanitizeText(value, MAX_TEXT).trim()
   return text || undefined
-}
-
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 500) return undefined
-  try {
-    return new URL(value).protocol === 'https:' ? value : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /**
@@ -116,7 +104,7 @@ const UNITS: Record<string, SizeUnit> = { mg: 'mg', mcg: 'mcg', µg: 'mcg', iu: 
  */
 const SIZE_RE = /(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(mcg|µg|mg|iu|ml)(?![a-z])/gi
 
-export interface ParsedProductName {
+interface ParsedProductName {
   /** The name without its vial size, as the store writes it: "HGH (Pfizer Brand Genotropin)". */
   displayName: string
   /** What products of one compound share: the display name without parentheticals, slugged ("hgh"). */
@@ -145,7 +133,7 @@ export function parseProductName(name: string): ParsedProductName {
 }
 
 /** The key products of one compound share, and what the alias tables are keyed by. */
-export function groupKeyFor(displayName: string): string {
+function groupKeyFor(displayName: string): string {
   return slugify(displayName.replace(/\([^)]*\)/g, ' '))
 }
 

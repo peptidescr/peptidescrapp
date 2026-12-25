@@ -59,7 +59,7 @@ export function scheduleFields(schedule?: Schedule): ScheduleFields {
   return fields
 }
 
-export interface ParsedScheduleFields {
+interface ParsedScheduleFields {
   /** The schedule as entered, or null while anything it needs is invalid. */
   schedule: Schedule | null
   // Each field read on its own, so the form can flag exactly which one is wrong (null = invalid).

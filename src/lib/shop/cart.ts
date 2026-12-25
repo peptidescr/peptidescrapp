@@ -16,7 +16,7 @@ export interface CartLine {
 }
 
 /** The stores' limits: 50 lines an order, 1–100 of each. */
-export const MAX_CART_LINES = 50
+const MAX_CART_LINES = 50
 export const MAX_LINE_QTY = 100
 
 const STORAGE_KEY = 'shop-cart-v1'
@@ -77,16 +77,16 @@ export function addToCart(ref: string, qty = 1): boolean {
 }
 
 /** Sets a line's quantity; 0 removes it. */
-export function setCartQuantity(ref: string, qty: number): void {
+function setCartQuantity(ref: string, qty: number): void {
   const cart = current()
   save(qty <= 0 ? cart.filter((l) => l.ref !== ref) : cart.map((l) => (l.ref === ref ? { ref, qty: Math.min(MAX_LINE_QTY, qty) } : l)))
 }
 
-export function clearCart(): void {
+function clearCart(): void {
   save([])
 }
 
-export function useCart(): CartLine[] {
+function useCart(): CartLine[] {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
@@ -124,7 +124,7 @@ export function useLocalCart(initial: readonly CartLine[]): CartSource & { repla
   }
 }
 
-export interface CartView {
+interface CartView {
   /** Lines whose product is in the catalogue, orderable and in stock, with that product. */
   lines: { line: CartLine; product: ShopProduct }[]
   /** Lines that can't be ordered now (gone from the store, or out of stock). */

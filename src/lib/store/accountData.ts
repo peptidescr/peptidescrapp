@@ -23,6 +23,7 @@ import type { Compound } from '@/content/compounds'
 import type { DoseLog, Protocol, Settings, UserTemplate, Vial } from '../db'
 import type { CheckIn, WeightEntry } from '../results'
 import { storeClient } from './session'
+import { isRecord } from '../untrusted'
 
 /** The settings that travel: everything but the row's key and when this phone last backed up. */
 export type SyncedSettings = Omit<Settings, 'id' | 'lastBackupAt'>
@@ -73,7 +74,7 @@ export function recordId(collection: ListCollection, record: unknown): string | 
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-export interface Row {
+interface Row {
   collection: Collection
   id: string
   data: unknown
@@ -90,10 +91,6 @@ export function rowsFromAccountData(data: AccountData): Row[] {
   }
   if (data.settings) rows.push({ collection: 'settings', id: SETTINGS_ROW_ID, data: data.settings })
   return rows
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function time(value: unknown): number | null {

@@ -129,4 +129,3 @@ export function useHomeState() {
   }
 }
 
-export type HomeState = ReturnType<typeof useHomeState>

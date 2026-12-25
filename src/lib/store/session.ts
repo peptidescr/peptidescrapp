@@ -20,6 +20,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import { BRAND } from '@/brand'
+import { isRecord } from '../untrusted'
 
 // Pasted values often carry a space or a trailing slash; neither should switch sign-in off.
 const SUPABASE_URL: string = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
@@ -41,10 +42,6 @@ export interface StoreCustomer {
 }
 
 export type SignInResult = 'ok' | 'wrong' | 'unconfirmed' | 'captcha' | 'busy' | 'offline' | 'failed'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** The customer from a session's user (or the stored session's), or null. */
 export function customerFrom(user: unknown): StoreCustomer | null {
@@ -215,7 +212,7 @@ function isGoogleReturn(): boolean {
   }
 }
 
-export type GoogleResult = 'ok' | 'cancelled' | 'failed' | 'offline'
+type GoogleResult = 'ok' | 'cancelled' | 'failed' | 'offline'
 
 /** Leaves for Google's sign-in; the app opens again at its start with a code (finishGoogleSignIn). */
 export async function signInWithGoogle(): Promise<'leaving' | 'offline' | 'failed'> {

@@ -28,7 +28,7 @@ export const TEST_RULES: StoreRules = {
   },
 }
 
-export const TEST_FIXED_REWARDS: FixedReward[] = [
+const TEST_FIXED_REWARDS: FixedReward[] = [
   { id: 'free_delivery', points: 300 },
   { id: 'reconstitution_solution', points: 400 },
 ]

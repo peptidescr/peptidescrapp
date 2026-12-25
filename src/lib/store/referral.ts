@@ -17,7 +17,7 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 const CODE = /^[A-Za-z0-9-]{4,32}$/
 
 /** The link parameter that carries a referral code for this brand. */
-export function referralParam(brand: BrandId): string {
+function referralParam(brand: BrandId): string {
   return brand === 'pcr' ? 'invite' : 'ref'
 }
 

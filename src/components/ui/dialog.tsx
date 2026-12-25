@@ -9,11 +9,9 @@ import { useBackClosable } from '@/lib/useBackLayer'
 export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root {...useBackClosable(props)} />
 }
-export const DialogTrigger = DialogPrimitive.Trigger
-export const DialogClose = DialogPrimitive.Close
 
 /** forwardRef: Radix's Portal/Presence hand it a ref, and React 18 warns for a plain function component. */
-export const DialogOverlay = forwardRef<ElementRef<typeof DialogPrimitive.Overlay>, ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>>(
+const DialogOverlay = forwardRef<ElementRef<typeof DialogPrimitive.Overlay>, ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>>(
   function DialogOverlay({ className, ...props }, ref) {
     return (
       <DialogPrimitive.Overlay
@@ -69,6 +67,3 @@ export function DialogDescription({
   return <DialogPrimitive.Description className={cn('text-sm text-muted-foreground', className)} {...props} />
 }
 
-export function DialogFooter({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col gap-2', className)} {...props} />
-}

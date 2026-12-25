@@ -13,7 +13,7 @@
  */
 import type { SyringeType } from './units'
 
-export interface SyringeScale {
+interface SyringeScale {
   /** Barrel capacity, in this syringe type's units. */
   capacityUnits: number
   /** Distance between adjacent graduation marks, in units. */
@@ -46,7 +46,7 @@ const BARRELS: Record<SyringeType, SyringeScale[]> = {
   ],
 }
 
-export interface SyringeLayout extends SyringeScale {
+interface SyringeLayout extends SyringeScale {
   /** 0..1 share of the barrel filled. */
   fillFraction: number
   /** The draw doesn't fit even the largest barrel — the picture shows it full and says so. */
@@ -54,11 +54,6 @@ export interface SyringeLayout extends SyringeScale {
   ticks: { units: number; major: boolean }[]
   /** Where a number is printed, independent of the marks (the 1 mL barrel prints 0, 25, 50, 75, 100 over marks every 2 units). */
   labels: number[]
-}
-
-/** The barrel sizes a syringe type comes in, smallest first, in that type's units (U-100: 30, 50, 100). */
-export function barrelCapacities(type: SyringeType): number[] {
-  return BARRELS[type].map((b) => b.capacityUnits)
 }
 
 /**

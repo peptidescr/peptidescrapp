@@ -50,6 +50,7 @@ import {
 } from './results'
 import { MAX_TITRATION_STEPS, type Titration } from './titration'
 import { readLegacyMix } from './syringeLegacy'
+import { isRecord } from './untrusted'
 
 export const BACKUP_VERSION = 4
 const SUPPORTED_VERSIONS: readonly unknown[] = [1, 2, 3, 4]
@@ -93,10 +94,6 @@ function fail(what: string): never {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function str(value: unknown, what: string, maxLength = MAX_ID_LENGTH): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > maxLength) fail(what)

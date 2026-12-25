@@ -253,11 +253,6 @@ export function listDiluents(): Compound[] {
   return diluentCache
 }
 
-/** Category names, alphabetical. */
-export function listCategories(): string[] {
-  return [...new Set(listSelectableCompounds().map((c) => c.category))].sort(compareAlphabetical)
-}
-
 // ---------------------------------------------------------------------------
 // Custom compounds
 // ---------------------------------------------------------------------------
@@ -303,10 +298,6 @@ export function setStoreCompounds(list: readonly Compound[]): void {
   storeCompounds = list
   storeCompoundsById = new Map(list.map((c) => [c.id, c]))
   changed()
-}
-
-export function getStoreCompounds(): readonly Compound[] {
-  return storeCompounds
 }
 
 export function getCustomCompounds(): readonly Compound[] {

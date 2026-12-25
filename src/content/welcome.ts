@@ -21,7 +21,7 @@ export interface Headline {
   br: boolean
 }
 
-export interface WelcomeCopy {
+interface WelcomeCopy {
   skip: string
   slides: {
     one: { credit: string; points: string; memberPrices: string; memberPricesSub: string; freeShipping: string; freeShippingSub: string; title: Headline; body: string }

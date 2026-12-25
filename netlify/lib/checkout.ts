@@ -45,12 +45,14 @@
 import { ordersAllowed, type AppEnvironment } from '../../src/lib/environment.ts'
 import type { CatalogueBrand, FetchLike, StorePrice } from './catalogue.ts'
 import { placePcrOrder, quotePcrOrder } from './pcrOrders.ts'
+import { isRecord, withoutMarkup } from '../../src/lib/untrusted.ts'
+import { money, readRewardsApplied, REWARD_ID } from './storeAnswers.ts'
 
 // ---------------------------------------------------------------------------
 // Settings: is checkout on for this site, and with which credentials?
 // ---------------------------------------------------------------------------
 
-export type CheckoutSettings =
+type CheckoutSettings =
   | { ok: true; brand: 'pcr'; environment: AppEnvironment }
   /**
    * `cardRoute`: how a UPD card payment starts. 'chargx' (outside production): ChargX's payment request on the
@@ -84,10 +86,10 @@ export function checkoutSettings(
 // ---------------------------------------------------------------------------
 
 /** UPD takes cards only; Peptides CR also SINPE, a bank transfer, or an order settled over WhatsApp. */
-export type PaymentMethod = 'card' | 'whatsapp' | 'sinpe' | 'bank_transfer'
+type PaymentMethod = 'card' | 'whatsapp' | 'sinpe' | 'bank_transfer'
 const PCR_METHODS: readonly string[] = ['card', 'sinpe', 'bank_transfer', 'whatsapp']
 
-export interface CheckoutAddress {
+interface CheckoutAddress {
   line1: string
   line2?: string
   city: string
@@ -123,9 +125,8 @@ export interface Redeem {
 }
 
 /** The most credit a customer can apply to one order; a sanity bound, not a rule. */
-export const MAX_CREDIT_USD = 10_000
+const MAX_CREDIT_USD = 10_000
 const MAX_REDEEM_POINTS = 10_000_000
-const REWARD_ID = /^[a-z0-9_-]{1,40}$/
 /** UPD's website keeps referral codes of 4–32 letters, digits and dashes. */
 const REF_CODE = /^[A-Za-z0-9-]{4,32}$/
 
@@ -152,10 +153,10 @@ function parseRedeem(value: unknown): Redeem | undefined | null {
   return Object.keys(redeem).length > 0 ? redeem : undefined
 }
 
-export const MAX_BODY_CHARS = 16_000
+const MAX_BODY_CHARS = 16_000
 /** Both stores' limits: PCR takes 50 lines and 1–100 of each. */
-export const MAX_LINES = 50
-export const MAX_QTY = 100
+const MAX_LINES = 50
+const MAX_QTY = 100
 
 /** Both stores' products go by our catalogue's slug (one per vial size for PCR). */
 const PRODUCT_REF = /^[a-z0-9-]{1,120}$/
@@ -181,19 +182,14 @@ export function customerToken(header: string | null): string | undefined {
 }
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** Trimmed text with control characters and angle brackets taken out; undefined when empty or over `max`. */
 function field(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined
-  // eslint-disable-next-line no-control-regex
-  const clean = value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()
+  const clean = withoutMarkup(value).replace(/\s+/g, ' ').trim()
   return clean && clean.length <= max ? clean : undefined
 }
 
-export type ParseResult = { ok: true; request: CheckoutRequest } | { ok: false; field: string }
+type ParseResult = { ok: true; request: CheckoutRequest } | { ok: false; field: string }
 
 /**
  * Checks the app's request against what this brand's store accepts, so a bad
@@ -334,7 +330,7 @@ export function parseCheckoutRequest(input: unknown, brand: CatalogueBrand): Par
 const UPD_ORDERS_URL = 'https://www.usapeptidedepot.com/api/orders'
 const CHARGX_PAYMENT_REQUEST_URL = 'https://api.chargx.io/v1/payment-request'
 
-export interface StoreRequest {
+interface StoreRequest {
   url: string
   headers: Record<string, string>
   /** The exact string sent. */
@@ -347,7 +343,7 @@ export interface StoreRequest {
  * source, medium, landing, at), so UPD's reports can tell app orders apart. UPD's
  * admin has no "app" channel yet; this is what it would key on.
  */
-export function appAttribution(now: Date): { source: string; medium: string; landing: string; at: string } {
+function appAttribution(now: Date): { source: string; medium: string; landing: string; at: string } {
   return { source: 'app', medium: 'app', landing: '/app', at: now.toISOString() }
 }
 
@@ -429,7 +425,7 @@ export interface OrderTotals {
   rewards?: RewardsApplied
 }
 
-export type StoreAnswer =
+type StoreAnswer =
   /** `paymentToken`: UPD's one-time token for starting the card payment; never sent to the app. */
   | { kind: 'placed'; orderNumber: string; status?: string; totals?: OrderTotals; paymentUrl?: string; paymentToken?: string }
   /** The store said no, with a message written for the customer (PCR asks that it's shown as it is). */
@@ -483,38 +479,8 @@ export function refusedLinkReason(value: unknown): string {
   }
 }
 
-function money(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100_000_000 ? value : undefined
-}
-
 function customerMessage(value: unknown): string | undefined {
   return field(value, 300)
-}
-
-/**
- * UPD's `order.rewards` breakdown, by the names in its developer's sample (20 November 2026): `tierDiscount`,
- * `freeDeliveryBy` ("tier", "points" or null), `rewards` (ids), `rewardPoints`, `points`, `pointsValue`,
- * `creditUsd`. Null for a guest. Undefined when nothing was applied.
- */
-export function readRewardsApplied(value: unknown): RewardsApplied | undefined {
-  if (!isRecord(value)) return undefined
-  const applied: RewardsApplied = {}
-  const points = money(value.points)
-  if (points) applied.pointsUsed = Math.round(points)
-  const pointsValue = money(value.pointsValue)
-  if (pointsValue) applied.pointsValueUsd = pointsValue
-  const credit = money(value.creditUsd)
-  if (credit) applied.creditUsd = credit
-  const tier = money(value.tierDiscount)
-  if (tier) applied.tierDiscountUsd = tier
-  if (Array.isArray(value.rewards)) {
-    const ids = value.rewards.filter((id): id is string => typeof id === 'string' && REWARD_ID.test(id))
-    if (ids.length > 0) applied.rewards = ids.slice(0, 10)
-  }
-  const rewardPoints = money(value.rewardPoints)
-  if (rewardPoints) applied.rewardPoints = Math.round(rewardPoints)
-  if (value.freeDeliveryBy === 'tier' || value.freeDeliveryBy === 'points') applied.freeDeliveryBy = value.freeDeliveryBy
-  return Object.keys(applied).length > 0 ? applied : undefined
 }
 
 /**
@@ -580,7 +546,7 @@ export function readStoreAnswer(status: number, body: unknown): StoreAnswer {
 // UPD's price check.
 // ---------------------------------------------------------------------------
 
-export type UpdQuote =
+type UpdQuote =
   | { kind: 'quoted'; totals: OrderTotals; promo?: PromoAnswer }
   /**
    * No quote: UPD's message (400 with field messages, e.g. a promo code it doesn't take), or why, for the log.
@@ -661,7 +627,7 @@ export function readUpdQuote(status: number, body: unknown): UpdQuote {
 }
 
 /** What UPD would charge for this order (its price check; nothing is saved), for the app to show before it's placed. */
-export async function quoteUpdOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<UpdQuote> {
+async function quoteUpdOrder(fetchFn: FetchLike, request: CheckoutRequest, token: string): Promise<UpdQuote> {
   const storeRequest = buildStoreRequest(request, token, new Date(), { dryRun: true })
   try {
     const response = await fetchFn(storeRequest.url, {
@@ -685,7 +651,7 @@ export async function quoteUpdOrder(fetchFn: FetchLike, request: CheckoutRequest
 // ---------------------------------------------------------------------------
 
 /** Where the payment form is hosted: ChargX's own domain (its docs show dashboard.chargx.io/payment-form/…). */
-export function isChargxForm(value: string): boolean {
+function isChargxForm(value: string): boolean {
   try {
     const url = new URL(value)
     return url.protocol === 'https:' && (url.hostname === 'chargx.io' || url.hostname.endsWith('.chargx.io'))
@@ -833,7 +799,7 @@ export async function findChargxForward(fetchFn: FetchLike, paymentUrl: string):
 
 const STORE_TIMEOUT_MS = 20_000
 
-export type OrderResponseBody =
+type OrderResponseBody =
   /**
    * `paymentUrl` opens full-screen; `embedUrl`, when there is one, is ChargX's own form, shown inside the app.
    * `paymentTracked`: this site hears when the card payment goes through (its ChargX webhook), so the app may wait
@@ -917,7 +883,7 @@ async function readOrderRequest<T = CheckoutRequest>(
  */
 export type PromoAnswer = { status: 'refused'; message?: string } | { status: 'deal-better'; deal?: string }
 
-export type QuoteResponseBody =
+type QuoteResponseBody =
   | { ok: true; totals: OrderTotals; promo?: PromoAnswer }
   | { ok: false; error: 'checkout-off' | 'invalid' | 'refused' | 'unauthorized'; field?: string; message?: string; reason?: string }
 
@@ -966,7 +932,9 @@ export async function handleQuoteRequest(
   if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
   if (result.kind === 'refused') {
     if (result.field === 'items' && !result.message) return send({ ok: false, error: 'invalid', field: 'items' }, 400)
-    return send({ ok: false, error: 'refused', ...(result.message ? { message: result.message } : {}), ...(result.reason ? { reason: result.reason } : {}) }, 422)
+    // The checkout shows this message at once. "Too many requests" says nothing about the order, so it's left out.
+    const message = result.status === 429 ? undefined : result.message
+    return send({ ok: false, error: 'refused', ...(message ? { message } : {}), ...(result.reason ? { reason: result.reason } : {}) }, 422)
   }
   // A quote never places an order, so it can't come back placed or unconfirmed; anything else is no quote.
   return send({ ok: false, error: 'refused', ...('reason' in result && result.reason ? { reason: result.reason } : {}) }, 422)

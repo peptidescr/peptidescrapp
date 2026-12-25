@@ -91,7 +91,7 @@ export function symptomList(prefs: SymptomPrefs | undefined): Symptom[] {
 // Units
 // ---------------------------------------------------------------------------
 
-export const GRAMS_PER_LB = 453.59237
+const GRAMS_PER_LB = 453.59237
 const MM_PER_INCH = 25.4
 
 /** USA Peptide Depot's customers are in the US; Peptides CR's use metric. Switchable in Progress. */
@@ -137,7 +137,7 @@ export function isPlausibleWeight(grams: number): boolean {
 // Weight progress
 // ---------------------------------------------------------------------------
 
-export interface WeightProgress {
+interface WeightProgress {
   /** The earliest weight on record — the starting point. */
   start: WeightEntry | null
   latest: WeightEntry | null

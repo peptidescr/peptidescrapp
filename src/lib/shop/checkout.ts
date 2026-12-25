@@ -11,6 +11,7 @@ import type { BrandId } from '../../brand'
 import type { Locale } from '../units'
 import { readLines, type CartLine } from './cart'
 import type { ShopCurrency } from './catalogue'
+import { isRecord } from '../untrusted'
 
 export type PaymentMethod = 'card' | 'sinpe' | 'bank_transfer' | 'whatsapp'
 const METHODS: readonly PaymentMethod[] = ['card', 'sinpe', 'bank_transfer', 'whatsapp']
@@ -69,9 +70,9 @@ export function paidOnStorePage(method: PaymentMethod): boolean {
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/
 /** The server's check: 5–20 letters or digits once spaces, dots and dashes are taken out. */
-export const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
+const ID_NUMBER = /^[A-Za-z0-9]{5,20}$/
 
-export function cleanIdNumber(value: string): string {
+function cleanIdNumber(value: string): string {
   return value.replace(/[\s.-]/g, '')
 }
 
@@ -97,7 +98,7 @@ export function firstInvalidField(form: CheckoutForm, brand: BrandId): CheckoutF
 }
 
 /** What the store applied from the customer's rewards (UPD's `order.rewards`). */
-export interface RewardsApplied {
+interface RewardsApplied {
   pointsUsed?: number
   pointsValueUsd?: number
   creditUsd?: number
@@ -131,7 +132,7 @@ export interface OrderTotals {
   rewards?: RewardsApplied
 }
 
-export type OrderResult =
+type OrderResult =
   /**
    * `embedUrl`: ChargX's own payment form, shown inside the app; otherwise `paymentUrl` opens full-screen.
    * `paymentTracked`: the site hears when the payment goes through, so the app can wait for it.
@@ -147,10 +148,6 @@ export type OrderResult =
   | { kind: 'notSent' }
   /** The store didn't accept the customer's sign-in (expired): no order exists; refresh it and send again. */
   | { kind: 'unauthorized' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readTotals(value: unknown): OrderTotals | undefined {
   if (!isRecord(value) || (value.currency !== 'USD' && value.currency !== 'CRC') || typeof value.total !== 'number') return undefined
@@ -235,7 +232,7 @@ export function readOrderResponse(status: number, body: unknown): OrderResult {
 }
 
 /** A promo code as the store takes it: 2–40 letters, digits, dashes or underscores. */
-export const PROMO_CODE = /^[A-Za-z0-9_-]{2,40}$/
+const PROMO_CODE = /^[A-Za-z0-9_-]{2,40}$/
 
 /** The code to send, trimmed; '' when the box is empty; null when it can't be a code. */
 export function cleanPromoCode(value: string): string | null {
@@ -251,7 +248,7 @@ export interface Redeem {
   rewards?: string[]
 }
 
-export interface OrderExtras {
+interface OrderExtras {
   /** The signed-in customer's spending. */
   redeem?: Redeem
   /** The referral code that brought the customer (UPD's `ref`, PCR's `referralCode`). */
@@ -335,6 +332,11 @@ export interface QuoteAnswer {
   promo?: PromoAnswer
 }
 
+/** The store won't take this order as it is, and says why (e.g. a product's minimum quantity). */
+export interface QuoteRefusal {
+  refused: string
+}
+
 function readPromoAnswer(value: unknown): PromoAnswer | undefined {
   if (!isRecord(value)) return undefined
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
@@ -351,8 +353,8 @@ function readPromoAnswer(value: unknown): PromoAnswer | undefined {
 
 /**
  * What the store would charge for this order, before it's placed (the stores' quotes: nothing is saved), with each
- * discount on its own line, and what became of the promo code. Null when there's no quote: no connection, or the
- * store said no (placing the order then shows why).
+ * discount on its own line, and what became of the promo code; or the store's message when it won't take the order.
+ * Null when there's neither: no connection, or no reason given.
  */
 export async function quoteOrder(
   cart: readonly CartLine[],
@@ -361,7 +363,7 @@ export async function quoteOrder(
   fetchFn: typeof fetch = fetch,
   extras: OrderExtras = {},
   signal?: AbortSignal,
-): Promise<QuoteAnswer | null> {
+): Promise<QuoteAnswer | QuoteRefusal | null> {
   return askQuote(orderBody(cart, form, locale, extras), extras.accessToken, fetchFn, signal)
 }
 
@@ -375,12 +377,12 @@ export async function quoteCart(
   fetchFn: typeof fetch = fetch,
   accessToken?: string | null,
   signal?: AbortSignal,
-): Promise<QuoteAnswer | null> {
+): Promise<QuoteAnswer | QuoteRefusal | null> {
   const body = { cart: true, items: cart.map(({ ref, qty }) => ({ ref, qty })), language: locale === 'es-CR' ? 'es' : 'en' }
   return askQuote(body, accessToken, fetchFn, signal)
 }
 
-async function askQuote(body: unknown, accessToken: string | null | undefined, fetchFn: typeof fetch, signal?: AbortSignal): Promise<QuoteAnswer | null> {
+async function askQuote(body: unknown, accessToken: string | null | undefined, fetchFn: typeof fetch, signal?: AbortSignal): Promise<QuoteAnswer | QuoteRefusal | null> {
   if (!accessToken) return null
   try {
     const response = await fetchFn('/api/orders/quote', {
@@ -389,9 +391,10 @@ async function askQuote(body: unknown, accessToken: string | null | undefined, f
       body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     })
-    if (!response.ok) return null
     const json: unknown = await response.json()
-    if (!isRecord(json) || json.ok !== true) return null
+    if (!isRecord(json)) return null
+    if (json.error === 'refused' && typeof json.message === 'string' && json.message.trim()) return { refused: json.message.trim().slice(0, 300) }
+    if (!response.ok || json.ok !== true) return null
     const totals = readTotals(json.totals)
     if (!totals) return null
     const promo = readPromoAnswer(json.promo)
@@ -559,7 +562,7 @@ export function markOrderPaid(orderNumber: string): void {
 // ---------------------------------------------------------------------------
 
 /** The confirmation and the consent boxes are never kept: they are asked again with every order. */
-export type SavedCustomer = Omit<CheckoutForm, 'researchUseAck' | 'marketingConsent' | 'smsConsent' | 'callConsent'>
+type SavedCustomer = Omit<CheckoutForm, 'researchUseAck' | 'marketingConsent' | 'smsConsent' | 'callConsent'>
 
 const CUSTOMER_KEY = 'shop-customer-v1'
 

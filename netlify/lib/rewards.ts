@@ -17,15 +17,12 @@
  */
 import type { CatalogueBrand, FetchLike } from './catalogue.ts'
 import { customerToken } from './checkout.ts'
+import { isRecord } from '../../src/lib/untrusted.ts'
 
 export const UPD_REWARDS_URL = 'https://www.usapeptidedepot.com/api/customer/rewards'
-export const PCR_REWARDS_URL = 'https://catalog.peptidescostarica.net/api/customer/rewards'
+const PCR_REWARDS_URL = 'https://catalog.peptidescostarica.net/api/customer/rewards'
 const TIMEOUT_MS = 10_000
 const MAX_ANSWER_CHARS = 200_000
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** The field names of a JSON value, nested ("tier.next.tier", "history[].points"), never its values. */
 export function fieldNames(value: unknown, prefix = '', depth = 0, out: Set<string> = new Set()): string[] {

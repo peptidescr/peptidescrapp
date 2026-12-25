@@ -12,6 +12,7 @@ import { useSyncExternalStore } from 'react'
 import type { BrandId } from '../../brand'
 import type { Locale } from '../units'
 import { sanitizeText } from '../sanitize'
+import { httpsUrl, isRecord } from '../untrusted'
 
 export type ShopCurrency = 'USD' | 'CRC'
 
@@ -45,12 +46,12 @@ export interface ShopProduct {
   orderRef?: string
 }
 
-export interface ShopText {
+interface ShopText {
   en?: string
   es?: string
 }
 
-export interface ShopSpendTier {
+interface ShopSpendTier {
   minUsd: number
   offUsd?: number
   percent?: number
@@ -76,24 +77,10 @@ const MAX_TEXT = 200
 const MAX_DESCRIPTION = 1500
 const MAX_PRICE = 100_000_000
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function cleanText(value: unknown, max = MAX_TEXT): string | undefined {
   if (typeof value !== 'string') return undefined
   const text = sanitizeText(value, max).trim()
   return text || undefined
-}
-
-/** Only https links leave the app, whatever the server sent. */
-function httpsUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 500) return undefined
-  try {
-    return new URL(value).protocol === 'https:' ? value : undefined
-  } catch {
-    return undefined
-  }
 }
 
 function price(value: unknown): ShopPrice | undefined {
@@ -105,7 +92,7 @@ function price(value: unknown): ShopPrice | undefined {
 }
 
 /** Whether the server says this site takes orders in the app (guest checkout, B1). */
-export function parseCheckoutFlag(input: unknown): boolean {
+function parseCheckoutFlag(input: unknown): boolean {
   return isRecord(input) && input.checkout === true
 }
 
@@ -282,7 +269,7 @@ export function filterProducts(
 // Loading: once per page life, shared by every screen that asks.
 // ---------------------------------------------------------------------------
 
-export type ShopCatalogueState =
+type ShopCatalogueState =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'ready'; products: ShopProduct[]; checkout: boolean; promotion?: ShopPromotion }

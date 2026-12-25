@@ -26,7 +26,7 @@ function HeroIconButton({
   )
 }
 
-export interface HeroHeaderProps {
+interface HeroHeaderProps {
   /** The small line ("Good afternoon,"). */
   greeting?: string
   /** The large bold line under it. */

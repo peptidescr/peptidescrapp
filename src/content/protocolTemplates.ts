@@ -129,6 +129,3 @@ export const PROTOCOL_TEMPLATES: ProtocolTemplate[] = [
   },
 ]
 
-export function getProtocolTemplateById(id: string): ProtocolTemplate | undefined {
-  return PROTOCOL_TEMPLATES.find((t) => t.id === id)
-}

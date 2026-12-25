@@ -27,10 +27,11 @@ import { getBrand } from '../../src/brand/brands.ts'
 import type { CatalogueBrand } from './catalogue.ts'
 import { isGone, type KeyValueStore, type ScheduleStore, type SubscriberStore } from './pushHandlers.ts'
 import { parseSubscription, type PushLang, type PushSubscriptionData } from './pushLogic.ts'
+import { sameOrigin } from './storeAnswers.ts'
 
 /** Phones show about this much of a title before cutting it off. */
-export const MAX_TITLE = 65
-export const MAX_BODY = 240
+const MAX_TITLE = 65
+const MAX_BODY = 240
 const MAX_URL = 500
 const MAX_PROMOTIONS = 200
 const MAX_REQUEST_CHARS = 20_000
@@ -50,7 +51,7 @@ export const LEASE_MS = 60_000
  */
 export const PROMO_PUSH_OPTIONS = { TTL: 24 * 60 * 60, urgency: 'normal', timeout: 10_000 } as const
 
-export type Texts = Partial<Record<PushLang, string>>
+type Texts = Partial<Record<PushLang, string>>
 
 export interface Promotion {
   id: string
@@ -77,7 +78,7 @@ export interface Promotion {
   lease?: { owner: string; until: number }
 }
 
-export interface Versioned<T> {
+interface Versioned<T> {
   value: T
   /** Changes on every write (a Blobs ETag). */
   version: string
@@ -92,7 +93,7 @@ export interface PromotionStore extends KeyValueStore<Promotion> {
 /** The phone keys a sending promotion goes to, by promotion id (kept apart so each batch writes only a little). */
 export type QueueStore = KeyValueStore<string[]>
 
-export interface PromoPayload {
+interface PromoPayload {
   type: 'promo'
   id: string
   title: string
@@ -101,7 +102,7 @@ export interface PromoPayload {
 }
 
 /** The brand's languages, first = the one every promotion must have (UPD: en; PCR: es, then en). */
-export function brandLangs(brand: CatalogueBrand): PushLang[] {
+function brandLangs(brand: CatalogueBrand): PushLang[] {
   return getBrand(brand).locales.map((locale) => (locale === 'es-CR' ? 'es' : 'en'))
 }
 
@@ -138,7 +139,7 @@ function cleanText(value: unknown, max: number, multiline: boolean): string | un
   return text || undefined
 }
 
-export type PromotionInput = { title: Texts; body: Texts; url?: string }
+type PromotionInput = { title: Texts; body: Texts; url?: string }
 
 /** Validates what the page sends: the first language complete, any other one complete or empty, a safe link. */
 export function parsePromotionInput(input: unknown, brand: CatalogueBrand): { ok: true; value: PromotionInput } | { ok: false; error: string } {
@@ -187,7 +188,7 @@ export function passwordMatches(given: string | null | undefined, expected: stri
   return timingSafeEqual(a, b)
 }
 
-export type PushSender = (subscription: PushSubscriptionData, payload: string) => Promise<void>
+type PushSender = (subscription: PushSubscriptionData, payload: string) => Promise<void>
 
 export interface AdminDeps {
   brand: CatalogueBrand
@@ -222,7 +223,7 @@ const ADOPT_CHUNK = 25
  * but haven't opened the app since it started signing phones up for promotions. They have no language yet, so they
  * get the brand's first one until the app sends theirs. Both lists key a phone the same way (endpointKey).
  */
-export async function adoptReminderPhones(subscribers: SubscriberStore, schedules: ScheduleStore | undefined, now: number): Promise<number> {
+async function adoptReminderPhones(subscribers: SubscriberStore, schedules: ScheduleStore | undefined, now: number): Promise<number> {
   if (!schedules) return 0
   const [known, reminders] = await Promise.all([subscribers.keys(), schedules.keys()])
   const have = new Set(known)
@@ -239,16 +240,6 @@ export async function adoptReminderPhones(subscribers: SubscriberStore, schedule
     )
   }
   return adopted
-}
-
-function sameOrigin(req: Request): boolean {
-  const origin = req.headers.get('origin')
-  if (!origin) return false
-  try {
-    return origin === new URL(req.url).origin
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -370,7 +361,7 @@ export async function handleAdminRequest(req: Request, deps: AdminDeps): Promise
   }
 }
 
-export interface PromoSendResult {
+interface PromoSendResult {
   sent: number
   failed: number
   removed: number

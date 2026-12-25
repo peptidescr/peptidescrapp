@@ -15,6 +15,11 @@
     "hour": "Hora",
     "minute": "Minuto"
   },
+  "crash": {
+    "title": "Algo salió mal",
+    "body": "Recargá la app para continuar. Todo lo que guardaste en este teléfono sigue aquí.",
+    "reload": "Recargar"
+  },
   "nav": {
     "home": "Inicio",
     "protocols": "Protocolos",
@@ -69,8 +74,6 @@
     "new": "Nuevo",
     "emptyTitle": "Todavía no hay protocolos",
     "emptyBody": "Creá un protocolo para empezar a registrar dosis según un horario.",
-    "deactivate": "Desactivar",
-    "activate": "Activar",
     "newTitle": "Nuevo protocolo",
     "editTitle": "Editar protocolo",
     "compound": "Compuesto",
@@ -120,7 +123,6 @@
     "mixSummary": "Mezcla: {{water}} mL de agua · extraer {{units}} unidades ({{ml}} mL) para {{dose}}",
     "mixSummarySolution": "Lista para usar · extraer {{units}} unidades ({{ml}} mL) para {{dose}}",
     "syringeSizeNote": "jeringa de {{size}} mL",
-    "namePlaceholderHint": "ej. Mi mezcla de la mañana",
     "savedBodySolution": "Siguiente paso: calcular cuánto extraer para {{dose}}. La calculadora lo hace con la concentración del frasco.",
     "invalidDays": "Ingresá un número entero de días, hasta {{max}}.",
     "cycleDoseOn": "En las semanas activas, dosis",
@@ -589,7 +591,6 @@
     "legendMissed": "Perdida",
     "legendScheduled": "Programada",
     "dayEmpty": "No hay nada registrado ni programado este día.",
-    "upcomingTitle": "Programadas",
     "noCheckIn": "Sin registro este día.",
     "addCheckIn": "Agregar un registro para este día",
     "editCheckIn": "Editar el registro de este día"

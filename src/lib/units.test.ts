@@ -2,16 +2,11 @@ import { describe, expect, it } from 'vitest'
 import * as units from './units'
 import {
   formatDecimal,
-  formatIU,
-  formatMass,
   formatSyringeUnits,
-  formatVolumeMl,
-  massFromMicrograms,
   mgFromMicrograms,
   microgramsFromMass,
   microgramsFromMg,
   microlitersFromMl,
-  microlitersFromSyringeUnits,
   microlitersPerSyringeUnit,
   mlFromMicroliters,
   parseDecimal,
@@ -78,11 +73,6 @@ describe('mass conversions', () => {
     expect(microgramsFromMass(0.25, 'mg')).toBe(250)
   })
 
-  it('massFromMicrograms reflects the requested display unit', () => {
-    expect(massFromMicrograms(2500 as Microgram, 'mcg')).toBe(2500)
-    expect(massFromMicrograms(2500 as Microgram, 'mg')).toBe(2.5)
-  })
-
   it('rejects negative or non-finite mass input', () => {
     expect(() => microgramsFromMg(-1)).toThrow(RangeError)
     expect(() => microgramsFromMass(-1, 'mcg')).toThrow(RangeError)
@@ -144,12 +134,6 @@ describe('syringe conversions', () => {
     expect(syringeUnitsFromMicroliters(250 as Microliter, 'U-40')).toBe(10)
   })
 
-  it('converts syringe units to microlitres', () => {
-    expect(microlitersFromSyringeUnits(25, 'U-100')).toBe(250)
-    expect(microlitersFromSyringeUnits(25, 'U-50')).toBe(500)
-    expect(microlitersFromSyringeUnits(25, 'U-40')).toBe(625)
-  })
-
   it('quantizes a raw volume down to the nearest markable graduation by default', () => {
     // 253 µL on a U-100 (10 µL/unit) sits between the 25 and 26 marks.
     expect(quantizeVolumeToSyringe(253, 'U-100')).toBe(250)
@@ -195,9 +179,8 @@ describe('syringe conversions', () => {
     expect(microlitersPerSyringeUnit('U-100')).toBe(10)
     expect(quantizeVolumeToSyringe(253, 'U-100', 'down')).toBe(250)
   })
-  it('rejects negative volumes and unit counts', () => {
+  it('rejects negative volumes', () => {
     expect(() => quantizeVolumeToSyringe(-1, 'U-100')).toThrow(RangeError)
-    expect(() => microlitersFromSyringeUnits(-1, 'U-100')).toThrow(RangeError)
   })
 })
 
@@ -259,11 +242,6 @@ describe('formatDecimal — locale-driven, app-controlled output', () => {
 })
 
 describe('display helpers', () => {
-  it('formatMass shows mg with up to 3 decimals and mcg as a whole number', () => {
-    expect(formatMass(microgramsFromMg(5), 'mg', 'es-CR')).toBe('5')
-    expect(formatMass(microgramsFromMg(2.5), 'mg', 'es-CR')).toBe('2,5')
-    expect(formatMass(2500 as Microgram, 'mcg', 'en')).toBe('2500')
-  })
 
   it('formatVolumeMlFixed keeps its decimals, with the locale separator', () => {
     expect(units.formatVolumeMlFixed(microlitersFromMl(0.1), 'en')).toBe('0.100')
@@ -277,18 +255,9 @@ describe('display helpers', () => {
     expect(units.formatGrouped(1234567, 'en', 0)).toBe('1,234,567')
   })
 
-  it('formatVolumeMl shows mL with locale decimals', () => {
-    expect(formatVolumeMl(microlitersFromMl(1.5), 'es-CR')).toBe('1,5')
-    expect(formatVolumeMl(microlitersFromMl(1.5), 'en')).toBe('1.5')
-  })
-
   it('formatSyringeUnits shows one decimal place', () => {
     expect(formatSyringeUnits(25.3, 'en')).toBe('25.3')
     expect(formatSyringeUnits(25, 'es-CR')).toBe('25')
   })
 
-  it('formatIU round-trips through milli-IU storage', () => {
-    expect(formatIU(milliIUFromIU(12), 'en')).toBe('12')
-    expect(formatIU(milliIUFromIU(2.5), 'es-CR')).toBe('2,5')
-  })
 })

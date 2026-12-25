@@ -55,6 +55,9 @@ export function toIsoDate(date: Date): string {
   return format(date, 'yyyy-MM-dd')
 }
 
+/** Discard-by and printed-expiry dates are flagged this many days ahead. */
+export const DATE_NOTICE_DAYS = 3
+
 /**
  * Reads a typed date as day-month-year (the app's display order), tolerating
  * the separators and shorthand people actually type: "5/3/2026", "05-03-26",

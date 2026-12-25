@@ -18,7 +18,7 @@ import {
 import { doseChangeNotice, type DoseChange } from './titration'
 
 export const MISSED_THRESHOLD_HOURS = 12
-export const BACKUP_NUDGE_DAYS = 14
+const BACKUP_NUDGE_DAYS = 14
 
 export interface DueItem {
   protocol: Protocol
@@ -93,7 +93,7 @@ export function computeShowBackupNudge(
 // Today at a glance
 // ---------------------------------------------------------------------------
 
-export interface TodayProgress {
+interface TodayProgress {
   /** Occurrences scheduled for today that already have a matching log. */
   completed: number
   /** Occurrences scheduled for today, logged or not. */
@@ -177,7 +177,7 @@ export function computeTodayStatus(progress: TodayProgress): TodayStatus {
 // Up next / recent activity
 // ---------------------------------------------------------------------------
 
-export interface UpcomingItem {
+interface UpcomingItem {
   protocol: Protocol
   occurrence: Occurrence
 }
@@ -216,7 +216,7 @@ export function computeRecentActivity(doseLogs: DoseLog[], limit = 3): DoseLog[]
 
 export type GetStartedStepId = 'createProtocol' | 'logDose' | 'tryCalculator' | 'backUp'
 
-export interface GetStartedStep {
+interface GetStartedStep {
   id: GetStartedStepId
   done: boolean
 }
@@ -248,7 +248,7 @@ export function computeGetStartedSteps(
 // Per-protocol stats (Protocols list)
 // ---------------------------------------------------------------------------
 
-export interface ProtocolStats {
+interface ProtocolStats {
   nextOccurrence: Occurrence | null
   /** Unlogged occurrences more than MISSED_THRESHOLD_HOURS past their time, within the schedule lookback. */
   missedCount: number
@@ -278,7 +278,7 @@ export function computeProtocolStats(protocol: Protocol, doseLogs: DoseLog[], no
 // Adherence
 // ---------------------------------------------------------------------------
 
-export const ADHERENCE_WINDOW_DAYS = 30
+const ADHERENCE_WINDOW_DAYS = 30
 
 export interface Adherence {
   /** Scheduled doses in the window that are settled: logged, or past the missed threshold. */

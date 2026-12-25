@@ -14,12 +14,12 @@ import type { DoseLog, Protocol } from './db'
 import { computeAdherence, type Adherence } from './homeData'
 import type { CheckIn, Severity, WeightEntry } from './results'
 
-export interface ReportProtocol {
+interface ReportProtocol {
   protocol: Protocol
   adherence: Adherence
 }
 
-export interface ReportSymptom {
+interface ReportSymptom {
   id: string
   /** Check-in days it was reported on. */
   days: number
@@ -28,7 +28,7 @@ export interface ReportSymptom {
   mean: number
 }
 
-export interface Report {
+interface Report {
   from: Date
   to: Date
   protocols: ReportProtocol[]

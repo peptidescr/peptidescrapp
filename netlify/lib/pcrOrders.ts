@@ -29,7 +29,8 @@
 import { randomUUID } from 'node:crypto'
 import { fetchPcrList, type DealName, type FetchLike, type StoreProduct } from './catalogue.ts'
 import type { CartQuoteRequest, CheckoutRequest, OrderDiscount, OrderTotals, PromoAnswer, Redeem } from './checkout.ts'
-import { readRewardsApplied } from './checkout.ts'
+import { isRecord, withoutMarkup } from '../../src/lib/untrusted.ts'
+import { money, payload, readRewardsApplied } from './storeAnswers.ts'
 
 export const PCR_API = 'https://catalog.peptidescostarica.net'
 const ORDERS_URL = `${PCR_API}/api/orders/create`
@@ -38,20 +39,6 @@ export const RESEARCH_ACK_VERSION = '2026-09-research-only'
 const QUOTE_TIMEOUT_MS = 8_000
 const ORDER_TIMEOUT_MS = 12_000
 const PAY_TOKEN = /^[A-Za-z0-9._~-]{8,500}$/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function money(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100_000_000 ? value : undefined
-}
-
-/** PCR's answers may come bare or as `{ data: {...} }`. */
-function payload(body: unknown): Record<string, unknown> {
-  if (!isRecord(body)) return {}
-  return isRecord(body.data) ? body.data : body
-}
 
 /** Spaces and case don't count: "GLPTZ 10 mg" and "GLPTZ 10mg" are the same product. */
 function squash(name: string): string {
@@ -63,7 +50,7 @@ function squash(name: string): string {
  * but saves an order by its exact name). An item PCR didn't name back keeps ours; items PCR added itself (a free
  * gift) aren't copied, since PCR adds them to the order again.
  */
-export function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
+function pcrExactNames<T extends { product: string }>(items: T[], pricing: unknown): T[] {
   const named = isRecord(pricing) && Array.isArray(pricing.items) ? pricing.items : []
   const exact = new Map<string, string>()
   for (const item of named) {
@@ -75,7 +62,7 @@ export function pcrExactNames<T extends { product: string }>(items: T[], pricing
 }
 
 /** The name the quote takes for one of our products (PCR answers with its exact one). */
-export function pcrItemName(product: StoreProduct): string {
+function pcrItemName(product: StoreProduct): string {
   return product.name
 }
 
@@ -84,7 +71,7 @@ export function newPcrOrderNumber(): string {
   return `APP-${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`
 }
 
-export type PcrOrderResult =
+type PcrOrderResult =
   | { kind: 'placed'; orderNumber: string; totals?: OrderTotals; paymentUrl?: string }
   /**
    * No order exists: invalid items, a refusal with PCR's message, or the quote couldn't be had. `status`: PCR's own
@@ -102,8 +89,7 @@ export type PcrOrderResult =
 /** PCR's message for a refusal: a field's message says most, then `message`, then an `error` that is a sentence. */
 function refusalMessage(body: unknown): string | undefined {
   const b = payload(body)
-  // eslint-disable-next-line no-control-regex
-  const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, 300) : undefined)
+  const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? withoutMarkup(v).trim().slice(0, 300) : undefined)
   const fieldMessage = isRecord(b.fields) ? Object.values(b.fields).find((v) => typeof v === 'string' && v.trim()) : undefined
   const error = typeof b.error === 'string' && /\s/.test(b.error.trim()) ? b.error : undefined
   return clean(fieldMessage) ?? clean(b.message) ?? clean(error)
@@ -128,11 +114,11 @@ function readPricing(value: unknown): Pricing | undefined {
   return totalUsd !== undefined && totalCrc !== undefined ? { totalUsd, totalCrc } : undefined
 }
 
-export function payCardUrl(orderNumber: string, token: string, lang: 'es' | 'en'): string {
+function payCardUrl(orderNumber: string, token: string, lang: 'es' | 'en'): string {
   return `${PCR_API}/pay-card?order=${encodeURIComponent(orderNumber)}&token=${encodeURIComponent(token)}&lang=${lang}`
 }
 
-export function payBankUrl(token: string, lang: 'es' | 'en'): string {
+function payBankUrl(token: string, lang: 'es' | 'en'): string {
   return `${PCR_API}/pay-bank?lang=${lang}#${encodeURIComponent(token)}`
 }
 
@@ -242,7 +228,7 @@ function priceChangedReason(attempt: number, items: { product: string; qty: numb
  * An order answer outside 2xx/4xx (a PCR server error), for diagnosis: PCR's own error code and message if it sent
  * any, and the items we sent (product names, quantities and prices only; no customer data).
  */
-export function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
+function serverErrorReason(status: number, json: unknown, items: { product: string; qty: number; price: number }[]): string {
   const b = payload(json)
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined)
   const said = [text(b.error), text(b.message), text(b.detail), text(b.hint)].filter(Boolean).join(' | ')
@@ -250,10 +236,7 @@ export function serverErrorReason(status: number, json: unknown, items: { produc
     .slice(0, 8)
     .map((i) => `${i.product.slice(0, 40)}x${i.qty}@${i.price}`)
     .join(', ')
-  return `pcr-${status} (${said ? `pcr said: ${said}` : json === null ? 'no JSON body' : `keys: ${Object.keys(b).slice(0, 12).join(',')}`}; sent [${sent}])`
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
-    .slice(0, 600)
+  return withoutMarkup(`pcr-${status} (${said ? `pcr said: ${said}` : json === null ? 'no JSON body' : `keys: ${Object.keys(b).slice(0, 12).join(',')}`}; sent [${sent}])`).slice(0, 600)
 }
 
 /**
@@ -270,12 +253,12 @@ function readFailure(status: number, json: unknown, step: 'quote' | 'order', ite
     const code = (errorCode(json) ?? 'no-code').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
     const sent =
       field === 'items'
-        ? ` (sent [${items
-            .slice(0, 8)
-            .map((i) => `${i.product.slice(0, 60)}x${i.qty}`)
-            .join(', ')}])`
-            // eslint-disable-next-line no-control-regex
-            .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+        ? withoutMarkup(
+            ` (sent [${items
+              .slice(0, 8)
+              .map((i) => `${i.product.slice(0, 60)}x${i.qty}`)
+              .join(', ')}])`,
+          )
         : ''
     const reason = `pcr-${step}-${status}-${code}${sent}`.slice(0, 600)
     return { kind: 'refused', message: refusalMessage(json), ...(field ? { field } : {}), reason, status }

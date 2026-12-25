@@ -7,7 +7,7 @@ import { PCR_BRAND, UPD_BRAND, type BrandConfig } from './brands'
 
 export type { BrandId, BrandLocale } from './brands'
 
-export interface BrandContact {
+interface BrandContact {
   website: { href: string; label: string }
   /** Shown as plain text under the logo. */
   address?: string
@@ -17,7 +17,7 @@ export interface BrandContact {
   email: string
 }
 
-export interface Brand extends BrandConfig {
+interface Brand extends BrandConfig {
   contact: BrandContact
 }
 

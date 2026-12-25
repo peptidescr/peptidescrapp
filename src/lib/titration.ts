@@ -17,7 +17,7 @@
 import { addDays, differenceInCalendarDays, parseISO, startOfDay } from 'date-fns'
 import type { Protocol } from './db'
 
-export interface TitrationStep {
+interface TitrationStep {
   /** In the protocol's doseUnit. */
   doseAmount: number
   /** How long this step lasts. Ignored on the last step, which holds until the end. */
@@ -33,7 +33,7 @@ export const MAX_TITRATION_STEPS = 12
 
 type DoseSource = Pick<Protocol, 'doseAmount' | 'doseUnit' | 'startDate' | 'titration'>
 
-export interface DoseOnDay {
+interface DoseOnDay {
   amount: number
   unit: Protocol['doseUnit']
   /** Which titration step it comes from; null for a protocol with a single fixed dose. */
@@ -103,7 +103,7 @@ export function nextDoseChange(protocol: DoseSource, now: Date): DoseChange | nu
 }
 
 /** How far ahead Home and the bell announce a dose change. */
-export const DOSE_CHANGE_NOTICE_DAYS = 3
+const DOSE_CHANGE_NOTICE_DAYS = 3
 
 /**
  * A change worth announcing now: one starting within the next few days, or

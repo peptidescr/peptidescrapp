@@ -24,6 +24,7 @@
  */
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN } from './session'
+import { isRecord } from '../untrusted'
 
 export const TURNSTILE_SITE_KEY: string = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim()
 
@@ -70,7 +71,7 @@ export function validEmail(email: string): boolean {
  * `code`: the store's refusal code when the app has its own words for it (PCR's 403 bot_check: the Turnstile check
  * failed; 429 rate_limited: too many tries), used when the store sent no message.
  */
-export type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean; code?: 'bot_check' | 'rate_limited' }
+type FormResult = { ok: true; message?: string } | { ok: false; message?: string; offline?: boolean; code?: 'bot_check' | 'rate_limited' }
 
 /**
  * The app's own words for a refused form (an i18n key), when they fit better than a general "couldn't": offline,
@@ -83,10 +84,6 @@ export function formProblemKey(result: Extract<FormResult, { ok: false }>): stri
   if (result.code === 'bot_check') return 'signIn.problem.captcha'
   if (result.code === 'rate_limited') return 'signIn.problem.busy'
   return undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** UPD's message, trimmed and capped; undefined when there's none. */

@@ -36,8 +36,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { BRAND } from '@/brand'
 import { STORE_SIGN_IN, storeClient, useStoreCustomer } from '../store/session'
+import { isRecord, withoutMarkup } from '../untrusted'
 
-export interface StoreOrderItem {
+interface StoreOrderItem {
   name: string
   qty: number
   /** Each, in the order's currency. */
@@ -61,7 +62,7 @@ export interface StoreOrder {
 }
 
 /** 'local': no store list (not signed in, a store without one, or it couldn't be read): show the phone's. */
-export type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
+type StoreOrdersState = { status: 'loading' } | { status: 'local' } | { status: 'ready'; orders: StoreOrder[] }
 
 
 const PCR_COLUMNS = 'id,order_number,created_at,status,tracking_number,items,total_usd,total_crc,currency,payment_method,shipping_address'
@@ -72,15 +73,10 @@ const MAX_ITEMS = 50
 
 type Rec = Record<string, unknown>
 
-function isRecord(value: unknown): value is Rec {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function text(record: Rec, keys: string[], max = 120): string | undefined {
   for (const key of keys) {
     const v = record[key]
-    // eslint-disable-next-line no-control-regex
-    if (typeof v === 'string' && v.trim()) return v.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+    if (typeof v === 'string' && v.trim()) return withoutMarkup(v).replace(/\s+/g, ' ').trim().slice(0, max)
   }
   return undefined
 }

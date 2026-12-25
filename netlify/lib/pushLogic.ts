@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto'
 
-export interface ScheduleItem {
+interface ScheduleItem {
   /** When to send, epoch milliseconds. */
   at: number
   /** Opaque to the server; the device uses it to rebuild the notification text. */
@@ -73,7 +73,7 @@ export interface PromoSubscriber {
   updatedAt: number
 }
 
-export type ParsedRequest =
+type ParsedRequest =
   | { ok: true; subscription: PushSubscriptionData; items: ScheduleItem[]; lang?: PushLang }
   | { ok: false; error: string }
 

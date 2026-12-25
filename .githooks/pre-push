@@ -1,0 +1,5 @@
+#!/bin/sh
+# Before every push: everything GitHub checks, for both apps. A failure stops the push.
+# Nothing to check when no commits are sent (already up to date, or only deleting a branch).
+grep -qv '^(delete)' || exit 0
+exec "$(dirname "$0")/run"

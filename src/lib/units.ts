@@ -36,7 +36,7 @@ export type SyringeType = 'U-100' | 'U-50' | 'U-40'
 /** The barrel's capacity in mL. A bigger barrel holds more of the same units: U-100 is 100 units per mL, so 300 on a 3 mL. */
 export type SyringeSizeMl = 0.3 | 0.5 | 1 | 3
 export type Locale = 'es-CR' | 'en'
-export type RoundDirection = 'down' | 'up' | 'nearest'
+type RoundDirection = 'down' | 'up' | 'nearest'
 /**
  * 'system' follows the device's `prefers-color-scheme`; 'light'/'dark' are
  * explicit overrides. Always resolved to a concrete 'light' | 'dark' before
@@ -64,8 +64,6 @@ export const SYRINGE_SIZES_BY_TYPE: Record<SyringeType, readonly SyringeSizeMl[]
   'U-50': [0.5, 1, 3],
   'U-40': [0.5, 1, 3],
 }
-/** Every size any type has, for checking what a file or settings row says. */
-export const SYRINGE_SIZES_ML: readonly SyringeSizeMl[] = [0.3, 0.5, 1, 3]
 export const DEFAULT_SYRINGE_SIZE_ML: SyringeSizeMl = 1
 
 /** The size to use on this type: the one asked for if the type comes in it, otherwise the usual 1 mL. */
@@ -125,11 +123,6 @@ export function microgramsFromMass(
   return microgramsFromMg(amount, direction)
 }
 
-/** Converts stored integer micrograms back to a display amount in the requested unit. */
-export function massFromMicrograms(mcg: Microgram, unit: MassUnit): number {
-  return unit === 'mcg' ? mcg : mgFromMicrograms(mcg)
-}
-
 // ---------------------------------------------------------------------------
 // Volume
 // ---------------------------------------------------------------------------
@@ -178,15 +171,6 @@ export function microlitersPerSyringeUnit(type: SyringeType): number {
 /** Exact (possibly fractional) syringe-unit reading for a volume. Not rounded — see quantizeVolumeToSyringe. */
 export function syringeUnitsFromMicroliters(ul: Microliter, type: SyringeType): number {
   return ul / microlitersPerSyringeUnit(type)
-}
-
-export function microlitersFromSyringeUnits(
-  units: number,
-  type: SyringeType,
-  direction: RoundDirection = 'nearest',
-): Microliter {
-  assertNonNegative(units, 'units')
-  return roundInt(units * microlitersPerSyringeUnit(type), direction) as Microliter
 }
 
 /**
@@ -266,14 +250,6 @@ export function formatDecimal(value: number, locale: Locale, maximumFractionDigi
 // Display helpers — thin wrappers that pick sensible decimal places per kind.
 // ---------------------------------------------------------------------------
 
-export function formatMass(mcg: Microgram, unit: MassUnit, locale: Locale): string {
-  return formatDecimal(massFromMicrograms(mcg, unit), locale, unit === 'mcg' ? 0 : 3)
-}
-
-export function formatVolumeMl(ul: Microliter, locale: Locale): string {
-  return formatDecimal(mlFromMicroliters(ul), locale, 2)
-}
-
 export function formatSyringeUnits(units: number, locale: Locale): string {
   return formatDecimal(units, locale, 1)
 }
@@ -290,6 +266,3 @@ export function formatGrouped(value: number, locale: Locale, maximumFractionDigi
   return new Intl.NumberFormat(locale, { maximumFractionDigits }).format(value)
 }
 
-export function formatIU(mIu: MilliIU, locale: Locale): string {
-  return formatDecimal(iuFromMilliIU(mIu), locale, 2)
-}

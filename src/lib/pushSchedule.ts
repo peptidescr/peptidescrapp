@@ -1,9 +1,8 @@
 import { addDays, parseISO, set } from 'date-fns'
-import { toIsoDate } from './dates'
+import { DATE_NOTICE_DAYS, toIsoDate } from './dates'
 import type { DoseLog, Protocol, Vial } from './db'
 import { contextOf, loggedTimesFor } from './homeData'
 import { findUnloggedInRange } from './schedule'
-import { DATE_NOTICE_DAYS } from './vials'
 
 /** How far ahead reminders are uploaded. Each app open refreshes this, so it's a ceiling on "days away from the app", not a schedule length. */
 export const PUSH_HORIZON_DAYS = 45
@@ -29,8 +28,8 @@ export function reminderTag(protocolId: string, scheduledAt: Date): string {
  * The leading "vial" can't collide with a dose tag, whose first part is a
  * protocol id (a UUID). Like dose tags, it names nothing about the vial.
  */
-export type VialDateKind = 'discard' | 'expiry'
-export const VIAL_TAG_PREFIX = 'vial'
+type VialDateKind = 'discard' | 'expiry'
+const VIAL_TAG_PREFIX = 'vial'
 
 export function vialReminderTag(vialId: string, kind: VialDateKind, sendDay: string): string {
   return [VIAL_TAG_PREFIX, vialId, kind, sendDay].join(TAG_SEPARATOR)
@@ -39,7 +38,7 @@ export function vialReminderTag(vialId: string, kind: VialDateKind, sendDay: str
 /** Vial date reminders go out at this local hour. */
 const VIAL_REMINDER_HOUR = 9
 
-export interface PushItem {
+interface PushItem {
   at: number
   tag: string
 }

@@ -27,7 +27,7 @@ if (typeof window !== 'undefined') {
   })
 }
 
-export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
   if (!deferredPrompt) return 'unavailable'
   await deferredPrompt.prompt()
   const choice = await deferredPrompt.userChoice
@@ -35,7 +35,7 @@ export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unava
   return choice.outcome
 }
 
-export interface InstallState {
+interface InstallState {
   /** True only on Chromium browsers that fired beforeinstallprompt — the only platform with a programmatic install trigger. */
   canPromptInstall: boolean
   isStandalone: boolean

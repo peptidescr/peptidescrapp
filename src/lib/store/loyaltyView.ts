@@ -113,7 +113,7 @@ export interface Rung {
   tier?: { tier: Tier; months?: number; discountPercent: number; freeDelivery: boolean }
 }
 
-export interface LadderRow {
+interface LadderRow {
   rung: Rung
   state: StepState
   /** Friends still needed to reach it; 0 when earned. */

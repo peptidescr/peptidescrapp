@@ -36,6 +36,7 @@ import {
   type PlacedOrder,
   type PromoAnswer,
   type QuoteAnswer,
+  type QuoteRefusal,
 } from '../../lib/shop/checkout'
 import { paidUsd, useOrderPaid } from '../../lib/shop/useOrderPaid'
 import { useStoreAccount, type StoreAccount } from '../../lib/store/account'
@@ -65,14 +66,14 @@ const CART_QUOTES = BRAND.id === 'pcr'
 /** How long the details must rest before the quote is asked for (typing an address doesn't ask at every key). */
 const QUOTE_WAIT_MS = 700
 
-type Quote = { status: 'loading' } | { status: 'ready'; totals: OrderTotals; promo?: PromoAnswer } | null
+type Quote = { status: 'loading' } | { status: 'refused'; message: string } | { status: 'ready'; totals: OrderTotals; promo?: PromoAnswer } | null
 
 /**
  * The store's quote for the order described by `key` (null: none to ask for), asked a moment after `key` last
  * changed. A quote for an earlier `key` is never shown.
  */
-function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise<QuoteAnswer | null>): Quote {
-  const [answer, setAnswer] = useState<{ key: string; quote: QuoteAnswer | null } | null>(null)
+function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise<QuoteAnswer | QuoteRefusal | null>): Quote {
+  const [answer, setAnswer] = useState<{ key: string; quote: QuoteAnswer | QuoteRefusal | null } | null>(null)
   const askRef = useRef(ask)
   useEffect(() => {
     askRef.current = ask
@@ -92,7 +93,8 @@ function useOrderQuote(key: string | null, ask: (signal: AbortSignal) => Promise
   }, [key])
   if (key === null) return null
   if (answer?.key !== key) return { status: 'loading' }
-  return answer.quote ? { status: 'ready', ...answer.quote } : null
+  if (!answer.quote) return null
+  return 'refused' in answer.quote ? { status: 'refused', message: answer.quote.refused } : { status: 'ready', ...answer.quote }
 }
 
 /** Both stores refuse app orders from customers who aren't signed in (guest orders are blocked from the app). */
@@ -179,7 +181,7 @@ export function CheckoutSheet({
   const invalid = showErrors ? firstInvalidField(effective, BRAND.id) : null
 
   // The store's own total, asked for once the details are complete (the research box aside) and again when anything
-  // that could change the price does: the products, payment, points and credit, or the address.
+  // that could change the answer does: the products, payment, points and credit, or the customer's details.
   const quoteRedeem = spendable ? redeemFor(spendable, { useCredit, usePoints, rewards: chosenRewards }) : undefined
   // The promo code, once it's a well-formed code (the store checks it; one it refuses shows its message, see promoAnswer).
   const quotePromo = PROMO_ENABLED ? (cleanPromoCode(promo) ?? '') : ''
@@ -190,6 +192,8 @@ export function CheckoutSheet({
           effective.paymentMethod,
           quoteRedeem ?? null,
           quotePromo,
+          // The store checks these too, so a refusal about one of them goes once it's fixed.
+          [effective.name, effective.phone, effective.email, effective.idNumber].map((v) => v.trim()),
           [effective.line1, effective.line2, effective.city, effective.region, effective.postalCode].map((v) => v.trim()),
           locale,
         ])
@@ -211,6 +215,15 @@ export function CheckoutSheet({
     )
   })
   const quotedTotal = quote?.status === 'ready' ? formatPrice({ currency: quote.totals.currency, amount: quote.totals.total }, locale) : null
+  // The store won't take the order as it is: its message shows straight away, not only after Place order. What went
+  // wrong with Place order itself comes first, until the customer changes something.
+  const shownProblem: Problem | null = problem ?? (quote?.status === 'refused' ? { kind: 'refused', message: quote.message } : null)
+  const choices = JSON.stringify([view.lines.map(({ line }) => [line.ref, line.qty]), useCredit, usePoints, chosenRewards, promo])
+  const [problemChoices, setProblemChoices] = useState(choices)
+  if (choices !== problemChoices) {
+    setProblemChoices(choices)
+    setProblem(null)
+  }
   // What the store said about the code, under the code box, a moment after it's typed: refused (the store's message;
   // the total shown is then without the code), or not used because the store's deal saves more (Peptides CR's rule).
   const promoAnswer = quote?.status === 'ready' && quotePromo ? quote.promo : undefined
@@ -411,6 +424,7 @@ export function CheckoutSheet({
               {view.lines.length > 0 && <p className="text-xs leading-relaxed text-muted-foreground">{t('checkout.storePrices', { store: BRAND.store.name })}</p>}
             </SheetBody>
             <Footer>
+              <ProblemNote problem={quote?.status === 'refused' ? { kind: 'refused', message: quote.message } : null} />
               <Button fullWidth disabled={view.lines.length === 0} onClick={() => setStep('details')}>
                 {t('checkout.continue')}
               </Button>
@@ -534,12 +548,7 @@ export function CheckoutSheet({
                 <ConsentBoxes form={form} update={update} />
               </SheetBody>
               <Footer>
-                {problem && (
-                  <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                    <span>{problemText(problem, t)}</span>
-                  </p>
-                )}
+                <ProblemNote problem={shownProblem} />
                 <Button fullWidth disabled={view.lines.length === 0} onClick={() => void submit()}>
                   {quotedTotal
                     ? t('checkout.placeOrderPrice', { price: quotedTotal })
@@ -729,12 +738,7 @@ export function CheckoutSheet({
               {quote?.status === 'loading' && <QuoteLoading />}
             </SheetBody>
             <Footer>
-              {problem && (
-                <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                  <span>{problemText(problem, t)}</span>
-                </p>
-              )}
+              <ProblemNote problem={shownProblem} />
               <div className="flex gap-2">
                 <Button
                   variant="secondary"
@@ -918,9 +922,16 @@ function ConsentBoxes({ form, update }: { form: CheckoutForm; update: <K extends
   )
 }
 
-function problemText(problem: Problem, t: (key: string) => string): string {
-  if (problem.kind === 'refused') return problem.message ?? t('checkout.problem.refused')
-  return t(`checkout.problem.${problem.kind}`)
+/** Why the order can't go ahead, above the button. */
+function ProblemNote({ problem }: { problem: Problem | null }) {
+  const { t } = useTranslation()
+  if (!problem) return null
+  return (
+    <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <span>{(problem.kind === 'refused' && problem.message) || t(`checkout.problem.${problem.kind}`)}</span>
+    </p>
+  )
 }
 
 function Footer({ children }: { children: ReactNode }) {

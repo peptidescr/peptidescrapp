@@ -17,7 +17,7 @@ interface TimestampTriggerLike {
   new (timestamp: number): unknown
 }
 
-export interface NotificationCapability {
+interface NotificationCapability {
   supported: boolean
   permission: NotificationPermission | 'unsupported'
   isIOS: boolean
@@ -157,7 +157,7 @@ function writeNotified(map: Record<string, number>): void {
  * (see push.ts). When it is holding this device's reminders it delivers all of
  * them, including these, so this stands down rather than announce a dose twice.
  */
-export async function notifyDueReminders(now: Date = new Date()): Promise<void> {
+async function notifyDueReminders(now: Date = new Date()): Promise<void> {
   if (!canShowNotifications() || isPushActive()) return
 
   const [protocols, doseLogs] = await Promise.all([db.protocols.toArray(), db.doseLogs.toArray()])
@@ -215,7 +215,7 @@ function writeNotifiedVials(keys: Set<string>): void {
  * edited — so the same situation arising again is announced again, but an
  * alert that simply persists isn't repeated every check.
  */
-export async function notifyVialAlerts(now: Date = new Date()): Promise<void> {
+async function notifyVialAlerts(now: Date = new Date()): Promise<void> {
   if (!canShowNotifications()) return
   const [vials, protocols, doseLogs] = await Promise.all([
     db.vials.toArray(),

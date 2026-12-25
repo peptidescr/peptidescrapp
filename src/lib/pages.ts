@@ -81,7 +81,7 @@ export function segmentOf(page: Page): TrackSegment | null {
   return page.tab === 'track' ? page.segment : null
 }
 
-export function samePage(a: Page, b: Page): boolean {
+function samePage(a: Page, b: Page): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 

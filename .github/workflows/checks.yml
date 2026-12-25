@@ -1,0 +1,53 @@
+# Runs on every pull request and every push to staging. `main` only accepts a pull request once "checks" passes.
+# No secrets, read-only access, and actions pinned to exact commits: nothing here can publish or change anything.
+name: checks
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [upd, pcr]
+    env:
+      VITE_BRAND: ${{ matrix.brand }}
+      BROWSER_TEST_BRAND: ${{ matrix.brand }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      # Packages' own install scripts never run: nothing here needs them.
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e
+
+  # The one name `main` requires, so the job above can change without changing GitHub's settings.
+  checks:
+    if: always()
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything above passed
+        run: '[ "${{ needs.app.result }}" = success ]'

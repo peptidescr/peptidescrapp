@@ -7,7 +7,7 @@
  *
  * Everything here works in the device's local time (plain `Date`, which JS
  * always interprets/formats in local time) — there's no server and no
- * multi-timezone data, so there's nothing for date-fns-tz to convert between.
+ * multi-timezone data, so there's nothing to convert between.
  * A dosing schedule is about the user's own day/night cycle wherever their
  * phone currently is, not a fixed Costa Rica clock.
  */
@@ -281,20 +281,11 @@ function toIsoDate(day: Date): string {
 }
 
 /** The furthest a dose can be logged before or after its scheduled time and still count for it. */
-export const MAX_OFF_SCHEDULE_MS = 3.5 * 24 * 60 * 60 * 1000
+const MAX_OFF_SCHEDULE_MS = 3.5 * 24 * 60 * 60 * 1000
 /** Late/early matching only applies between doses at least this far apart (every other day or sparser). */
 const MIN_GAP_FOR_OFF_SCHEDULE_MS = 2 * 24 * 60 * 60 * 1000
 /** How far beyond a range matching looks, so a late or early log just outside it still finds its dose. */
 const MATCH_PADDING_DAYS = 4
-
-/**
- * Which unlogged occurrences remain once logs are matched — see matchLogsToOccurrences.
- * Prefer findUnloggedInRange, which also sees logs and doses just outside the range.
- */
-export function findUnloggedOccurrences(occurrences: Occurrence[], loggedAdministeredAt: Date[]): Occurrence[] {
-  const matches = matchLogsToOccurrences(occurrences, loggedAdministeredAt, (at) => at)
-  return occurrences.filter((_, i) => matches[i] === null)
-}
 
 /**
  * Pairs logged administration times to occurrences, so a logged dose stops

@@ -6,7 +6,7 @@
 import { MAX_WEEK_COUNT, parseBoundedInteger, parsePositiveAmount } from './sanitize'
 import { MAX_TITRATION_STEPS, type Titration } from './titration'
 
-export interface TitrationStepFields {
+interface TitrationStepFields {
   dose: string
   /** Not shown (and ignored) on the last step, which holds until the protocol ends. */
   weeks: string
