@@ -3546,3 +3546,10 @@ orders, prices or payments work; every screen was compared before and after, pix
   have known vulnerabilities (`npm audit`); what customers download has none (`npm audit --omit=dev`).
 - **Working with Claude Code:** `CLAUDE.md`, `.claude/skills/verify` and `docs/PRODUCT.md`, `DESIGN.md`, `SECURITY.md` hold the
   rules already agreed. Keep them short; a correction made twice belongs there.
+
+## The store's reason for refusing an order shows at once (24 December 2026, on `staging`)
+
+UPD refuses bac water on its own below its minimum (found on live: `/api/orders/quote` answered 422). The checkout dropped
+the message and kept the estimate, so the reason only showed after Place order. Now a refused quote's message shows above
+the button on every checkout step, in the existing error style, and goes when the cart is fixed. The words are the
+store's; nothing about the minimum is in our code. A 429's message is left out: it says nothing about the order.

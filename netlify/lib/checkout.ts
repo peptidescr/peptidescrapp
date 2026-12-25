@@ -932,7 +932,9 @@ export async function handleQuoteRequest(
   if (result.kind === 'unauthorized') return send({ ok: false, error: 'unauthorized' }, 401)
   if (result.kind === 'refused') {
     if (result.field === 'items' && !result.message) return send({ ok: false, error: 'invalid', field: 'items' }, 400)
-    return send({ ok: false, error: 'refused', ...(result.message ? { message: result.message } : {}), ...(result.reason ? { reason: result.reason } : {}) }, 422)
+    // The checkout shows this message at once. "Too many requests" says nothing about the order, so it's left out.
+    const message = result.status === 429 ? undefined : result.message
+    return send({ ok: false, error: 'refused', ...(message ? { message } : {}), ...(result.reason ? { reason: result.reason } : {}) }, 422)
   }
   // A quote never places an order, so it can't come back placed or unconfirmed; anything else is no quote.
   return send({ ok: false, error: 'refused', ...('reason' in result && result.reason ? { reason: result.reason } : {}) }, 422)

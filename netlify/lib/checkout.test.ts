@@ -699,6 +699,26 @@ describe("UPD's price check (dryRun, 18 December 2026)", () => {
     expect(net.calls.map((c) => JSON.parse(c.body!).promoCode)).toEqual(['NOPE5', undefined])
   })
 
+  it("passes on UPD's reason for refusing the order, but not a \"too many requests\"", async () => {
+    const SITE = 'https://app.example.com'
+    const ask = async (reply: Response) => {
+      const req = new Request(`${SITE}/api/orders/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: SITE, Authorization: 'Bearer aaa.bbb.ccc' },
+        body: JSON.stringify(updInput()),
+      })
+      const res = await handleQuoteRequest(req, 'upd', UPD_ENV, 'staging', routes({ 'https://www.usapeptidedepot.com/api/orders': () => reply }).fetchFn)
+      return { status: res.status, body: await res.json() }
+    }
+    // UPD's own answer to one bac water (25 December 2026).
+    const minimum = 'Reconstitution solution on its own has a 3-vial minimum. Add 2 more vials or another product.'
+    expect(await ask(Response.json({ error: 'bad_request', message: 'Order rejected.', fields: { items: minimum } }, { status: 400 }))).toEqual({
+      status: 422,
+      body: { ok: false, error: 'refused', message: minimum },
+    })
+    expect(await ask(Response.json({ error: 'rate_limited', message: 'Too many requests.' }, { status: 429 }))).toEqual({ status: 422, body: { ok: false, error: 'refused' } })
+  })
+
   it('places the real order without dryRun', () => {
     const parsed = parseCheckoutRequest(updInput(), 'upd')
     if (!parsed.ok) throw new Error('bad input')

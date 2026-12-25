@@ -164,11 +164,11 @@ describe('quoteOrder', () => {
       call = { url, body: JSON.parse(String(init?.body)), headers: init?.headers as Record<string, string> }
       return Response.json({ ok: true, totals: { currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }, { kind: 'bogus', amount: 5 }] } })
     }) as unknown as typeof fetch
-    const totals = (await quoteOrder([{ ref: 'ghk-cu-100-mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc' }))?.totals
+    const answer = await quoteOrder([{ ref: 'ghk-cu-100-mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc' })
     expect(call?.url).toBe('/api/orders/quote')
     expect(call?.headers.Authorization).toBe('Bearer aaa.bbb.ccc')
     expect(call?.body).toMatchObject({ items: [{ ref: 'ghk-cu-100-mg', qty: 2 }], paymentMethod: form.paymentMethod })
-    expect(totals).toEqual({ currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }] })
+    expect(answer).toEqual({ totals: { currency: 'USD', total: 180, shipping: 0, goods: 200, discounts: [{ kind: 'deal', amount: 20, name: 'Deal of the Week' }] } })
   })
 
   it("sends UPD's promo code with the quote, and reads its promo line and card fee", async () => {
@@ -177,27 +177,34 @@ describe('quoteOrder', () => {
       body = JSON.parse(String(init?.body))
       return Response.json({ ok: true, totals: { currency: 'USD', total: 97.5, goods: 100, discounts: [{ kind: 'promo', amount: 5, name: 'SAVE5' }], cardFee: 2.5 } })
     }) as unknown as typeof fetch
-    const totals = (await quoteOrder([{ ref: 'bpc-157-5mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc', promoCode: 'SAVE5' }))?.totals
+    const answer = await quoteOrder([{ ref: 'bpc-157-5mg', qty: 2 }], form, 'en', fetchFn, { accessToken: 'aaa.bbb.ccc', promoCode: 'SAVE5' })
     expect(body).toMatchObject({ promoCode: 'SAVE5' })
-    expect(totals).toEqual({ currency: 'USD', total: 97.5, goods: 100, discounts: [{ kind: 'promo', amount: 5, name: 'SAVE5' }], cardFee: 2.5 })
+    expect(answer).toEqual({ totals: { currency: 'USD', total: 97.5, goods: 100, discounts: [{ kind: 'promo', amount: 5, name: 'SAVE5' }], cardFee: 2.5 } })
   })
 
   it("reads what the store said about the promo code: refused with its message, or the deal saved more", async () => {
     const answer = (promo: unknown) => (async () => Response.json({ ok: true, totals: { currency: 'USD', total: 180 }, promo })) as unknown as typeof fetch
     const ask = (promo: unknown) => quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', answer(promo), { accessToken: 't', promoCode: 'NOPE10' })
-    expect((await ask({ status: 'refused', message: ' Código promocional inválido. ' }))?.promo).toEqual({ status: 'refused', message: 'Código promocional inválido.' })
-    expect((await ask({ status: 'refused' }))?.promo).toEqual({ status: 'refused' })
-    expect((await ask({ status: 'deal-better', deal: 'Deal of the Week' }))?.promo).toEqual({ status: 'deal-better', deal: 'Deal of the Week' })
+    const totals = { currency: 'USD', total: 180 }
+    expect(await ask({ status: 'refused', message: ' Código promocional inválido. ' })).toEqual({ totals, promo: { status: 'refused', message: 'Código promocional inválido.' } })
+    expect(await ask({ status: 'refused' })).toEqual({ totals, promo: { status: 'refused' } })
+    expect(await ask({ status: 'deal-better', deal: 'Deal of the Week' })).toEqual({ totals, promo: { status: 'deal-better', deal: 'Deal of the Week' } })
     expect(await ask({ status: 'something-else' })).toEqual({ totals: { currency: 'USD', total: 180 } })
     expect(await ask(undefined)).toEqual({ totals: { currency: 'USD', total: 180 } })
   })
 
-  it('gives nothing without a sign-in, a quote, or a connection', async () => {
+  it("gives the store's message when it won't take the order", async () => {
+    const refused = (async () => Response.json({ ok: false, error: 'refused', message: ' Add 2 more vials or another product. ' }, { status: 422 })) as unknown as typeof fetch
+    expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', refused, { accessToken: 't' })).toEqual({ refused: 'Add 2 more vials or another product.' })
+    expect(await quoteCart([{ ref: 'a', qty: 1 }], 'en', refused, 't')).toEqual({ refused: 'Add 2 more vials or another product.' })
+  })
+
+  it('gives nothing without a sign-in, a quote or a reason, or a connection', async () => {
     const never = (async () => {
       throw new Error('should not be asked')
     }) as unknown as typeof fetch
     expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', never, {})).toBeNull()
-    const noQuote = (async () => Response.json({ ok: false, error: 'refused', message: 'That promo code is not valid.' }, { status: 422 })) as unknown as typeof fetch
+    const noQuote = (async () => Response.json({ ok: false, error: 'refused', reason: 'upd-quote-500' }, { status: 422 })) as unknown as typeof fetch
     expect(await quoteOrder([{ ref: 'a', qty: 1 }], form, 'en', noQuote, { accessToken: 't' })).toBeNull()
     const offline = (async () => {
       throw new TypeError('Failed to fetch')

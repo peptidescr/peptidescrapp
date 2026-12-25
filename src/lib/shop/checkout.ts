@@ -332,6 +332,11 @@ export interface QuoteAnswer {
   promo?: PromoAnswer
 }
 
+/** The store won't take this order as it is, and says why (e.g. a product's minimum quantity). */
+export interface QuoteRefusal {
+  refused: string
+}
+
 function readPromoAnswer(value: unknown): PromoAnswer | undefined {
   if (!isRecord(value)) return undefined
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
@@ -348,8 +353,8 @@ function readPromoAnswer(value: unknown): PromoAnswer | undefined {
 
 /**
  * What the store would charge for this order, before it's placed (the stores' quotes: nothing is saved), with each
- * discount on its own line, and what became of the promo code. Null when there's no quote: no connection, or the
- * store said no (placing the order then shows why).
+ * discount on its own line, and what became of the promo code; or the store's message when it won't take the order.
+ * Null when there's neither: no connection, or no reason given.
  */
 export async function quoteOrder(
   cart: readonly CartLine[],
@@ -358,7 +363,7 @@ export async function quoteOrder(
   fetchFn: typeof fetch = fetch,
   extras: OrderExtras = {},
   signal?: AbortSignal,
-): Promise<QuoteAnswer | null> {
+): Promise<QuoteAnswer | QuoteRefusal | null> {
   return askQuote(orderBody(cart, form, locale, extras), extras.accessToken, fetchFn, signal)
 }
 
@@ -372,12 +377,12 @@ export async function quoteCart(
   fetchFn: typeof fetch = fetch,
   accessToken?: string | null,
   signal?: AbortSignal,
-): Promise<QuoteAnswer | null> {
+): Promise<QuoteAnswer | QuoteRefusal | null> {
   const body = { cart: true, items: cart.map(({ ref, qty }) => ({ ref, qty })), language: locale === 'es-CR' ? 'es' : 'en' }
   return askQuote(body, accessToken, fetchFn, signal)
 }
 
-async function askQuote(body: unknown, accessToken: string | null | undefined, fetchFn: typeof fetch, signal?: AbortSignal): Promise<QuoteAnswer | null> {
+async function askQuote(body: unknown, accessToken: string | null | undefined, fetchFn: typeof fetch, signal?: AbortSignal): Promise<QuoteAnswer | QuoteRefusal | null> {
   if (!accessToken) return null
   try {
     const response = await fetchFn('/api/orders/quote', {
@@ -386,9 +391,10 @@ async function askQuote(body: unknown, accessToken: string | null | undefined, f
       body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     })
-    if (!response.ok) return null
     const json: unknown = await response.json()
-    if (!isRecord(json) || json.ok !== true) return null
+    if (!isRecord(json)) return null
+    if (json.error === 'refused' && typeof json.message === 'string' && json.message.trim()) return { refused: json.message.trim().slice(0, 300) }
+    if (!response.ok || json.ok !== true) return null
     const totals = readTotals(json.totals)
     if (!totals) return null
     const promo = readPromoAnswer(json.promo)
