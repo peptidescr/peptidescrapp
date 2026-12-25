@@ -29,6 +29,11 @@ export interface StorePrice {
   amount: number
 }
 
+interface StoreSpec {
+  title: string
+  value: string
+}
+
 export interface StoreProduct {
   /** The store's own product name, e.g. "Tirzepatide 60mg". One product per vial size. */
   name: string
@@ -65,6 +70,14 @@ export interface StoreProduct {
   stock?: number
   /** Certificate of analysis. */
   coaUrl?: string
+  /**
+   * Specifications and storage for the product page, asked of both stores on 24 December 2026 as `specs`
+   * (`[{ title, value }]`) and `storage`, with `specs_es` / `storage_es` in Spanish; neither sends them yet.
+   */
+  specs?: StoreSpec[]
+  specsEs?: StoreSpec[]
+  storage?: string
+  storageEs?: string
   /**
    * What an order names this product by (guest checkout, Part B phase B1):
    * Peptides CR's partner id, or USA Peptide Depot's slug. Only set when the
@@ -119,6 +132,7 @@ const UPD_SITE = 'https://www.usapeptidedepot.com'
 
 /** Sizes kept per product; PCR's longest list is 7 (November 2026). */
 const MAX_SIZES = 20
+const MAX_SPECS = 20
 const MAX_PRODUCTS = 1000
 const MAX_TEXT = 200
 /** Descriptions run longer than names; past this the shop shows a cut-off and links the store's page. */
@@ -222,6 +236,24 @@ function readSharedFields(product: StoreProduct, raw: Record<string, unknown>, s
   if (descriptionEs) product.descriptionEs = descriptionEs
   const coaUrl = storeFileUrl(raw.coa_url, site)
   if (coaUrl) product.coaUrl = coaUrl
+  const specs = readSpecs(raw.specs)
+  if (specs) product.specs = specs
+  const specsEs = readSpecs(raw.specs_es)
+  if (specsEs) product.specsEs = specsEs
+  const storage = text(raw.storage)
+  if (storage) product.storage = storage
+  const storageEs = text(raw.storage_es)
+  if (storageEs) product.storageEs = storageEs
+}
+
+function readSpecs(value: unknown): StoreSpec[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const specs = value.slice(0, MAX_SPECS).flatMap((row) => {
+    const title = isRecord(row) ? text(row.title) : undefined
+    const said = isRecord(row) ? text(row.value) : undefined
+    return title && said ? [{ title, value: said }] : []
+  })
+  return specs.length > 0 ? specs : undefined
 }
 
 /** A sale price is the price now, and the list price becomes the "was" price. */

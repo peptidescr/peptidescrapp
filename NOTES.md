@@ -3553,3 +3553,21 @@ UPD refuses bac water on its own below its minimum (found on live: `/api/orders/
 the message and kept the estimate, so the reason only showed after Place order. Now a refused quote's message shows above
 the button on every checkout step, in the existing error style, and goes when the cart is fixed. The words are the
 store's; nothing about the minimum is in our code. A 429's message is left out: it says nothing about the order.
+
+## Product pages (24 December 2026)
+
+Asked for by the owner, like the stores' own product pages: a product in the Shop opens a page instead of a sheet
+(`src/components/shop/ProductPage.tsx`; `{ tab: 'shop', product }` in `src/lib/pages.ts`). The Shop stays mounted, so back
+returns to the list with its search and position.
+- **Quantities** are 1 and each of the store's `volumeTiers` (`lotsFor`), only on products with an "as low as" price. The
+  week's deal isn't counted in; checkout's price check has the last word.
+- **Overview, specifications, storage and lab report** show only when the store sends them. Neither store sends
+  specifications or storage yet. The format read, to be confirmed by both developers: `specs` (`[{ title, value }]`),
+  `storage`, and `specs_es` / `storage_es`.
+- **Left out**, as the stores don't send them to the app: reviews, "ordered together", the lab video.
+- 38 of Peptides CR's 86 descriptions use dosing-type words (daily subcutaneous use, insulin syringes); for PCR to reword.
+- **Back's scroll position:** the browser's own scroll restoring undid the app's on the phone's back button, on every
+  screen. It's off now (`src/main.tsx`).
+
+GitHub's checks now run on pull requests, and once on `main` after a merge, no longer on every push to `staging`; the
+installed packages are kept between runs.

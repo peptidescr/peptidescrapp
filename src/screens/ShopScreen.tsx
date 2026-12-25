@@ -1,26 +1,23 @@
-import { ChevronRight, ExternalLink, FileCheck2, FlaskConical, MessageCircle, Package, Search, ShoppingCart, Tag } from 'lucide-react'
+import { ChevronRight, Package, Search, ShoppingCart, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { BRAND } from '@/brand'
-import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button-variants'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Stepper } from '@/components/ui/stepper'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState } from '../components/EmptyState'
 import { CheckoutSheet, OrderResult } from '../components/shop/CheckoutSheet'
 import { OrdersView } from '../components/shop/OrdersView'
-import { addToCart, MAX_LINE_QTY, useGlobalCart, viewCart } from '../lib/shop/cart'
+import { ProductCard } from '../components/shop/ProductCard'
+import { ProductPage } from '../components/shop/ProductPage'
+import { useGlobalCart, viewCart } from '../lib/shop/cart'
 import { accountKey, loadPlacedOrder, type PlacedOrder } from '../lib/shop/checkout'
 import { useOrderPaid } from '../lib/shop/useOrderPaid'
 import {
   categoriesOf,
   currentDeal,
-  descriptionFor,
   filterProducts,
   formatPrice,
   loadShopCatalogue,
@@ -28,14 +25,9 @@ import {
   textFor,
   useShopCatalogue,
   type ShopDeal,
-  type ShopProduct,
-  type ShopPromotion,
 } from '../lib/shop/catalogue'
 import { useStoreCustomer } from '../lib/store/session'
 import type { Locale } from '../lib/units'
-
-/** Below this many units, the card says how many are left. */
-const LOW_STOCK = 5
 
 /** The category list's "everything" entry; a Select item can't have an empty value. */
 const ALL_CATEGORIES = '__all__'
@@ -46,20 +38,19 @@ const ALL_CATEGORIES = '__all__'
  * production build shows none of this.
  *
  * The store's products with their images, prices and stock, a search and the
- * store's own categories (phase B0). A product opens a sheet whose button goes
- * to the product on the store's site (or WhatsApp, when the store gave no page).
+ * store's own categories (phase B0). A product opens its own page (ProductPage), a page in the app's history, so back
+ * returns to the list where it was; the screen stays mounted, which keeps the search and category.
  *
  * Guest checkout (phase B1): when the server says this site takes orders in
- * the app (catalogue.checkout), the sheet adds to a cart instead, and the cart
+ * the app (catalogue.checkout), the product page adds to a cart, and the cart
  * opens CheckoutSheet. The last order placed shows at the top until a day has passed.
  */
-export function ShopScreen() {
+export function ShopScreen({ productSlug, onOpenProduct }: { productSlug?: string; onOpenProduct: (slug: string) => void }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language as Locale
   const catalogue = useShopCatalogue(BRAND.id)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string | null>(null)
-  const [open, setOpen] = useState<ShopProduct | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   // The order whose "Order placed" sheet is open: the last one (from the card at the top) or one from Orders.
   const [shownOrder, setShownOrder] = useState<PlacedOrder | null>(null)
@@ -87,11 +78,27 @@ export function ShopScreen() {
   }, [products])
   const shown = useMemo(() => filterProducts(products, { query, category }), [products, query, category])
   const canOrder = catalogue.status === 'ready' && catalogue.checkout
+  // The product whose page is open; one the store no longer lists falls back to the list.
+  const product = productSlug === undefined ? undefined : products.find((p) => p.slug === productSlug)
   const cartView = useMemo(() => viewCart(cart, products), [cart, products])
 
   return (
     // Capped and centred so a desktop window gets more, smaller cards rather than two huge ones.
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-6 pt-2">
+      {product ? (
+        <ProductPage
+          key={product.slug}
+          product={product}
+          products={products}
+          volumeTiers={promotion?.volumeTiers}
+          locale={locale}
+          canOrder={canOrder}
+          cartCount={cartView.count}
+          onOpenCart={() => setCartOpen(true)}
+          onOpenProduct={onOpenProduct}
+        />
+      ) : (
+      <>
       <header>
         <h1 className="font-display text-[1.375rem] font-bold leading-tight text-foreground">{t('nav.shop')}</h1>
         <p className="mt-1 text-[13px] leading-snug text-muted-foreground">{t('shop.subtitle', { store: BRAND.store.name })}</p>
@@ -175,7 +182,7 @@ export function ShopScreen() {
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {shown.map((p) => (
               <li key={p.slug}>
-                <ProductCard product={p} locale={locale} onOpen={() => setOpen(p)} />
+                <ProductCard product={p} locale={locale} onOpen={() => onOpenProduct(p.slug)} />
               </li>
             ))}
           </ul>
@@ -199,8 +206,9 @@ export function ShopScreen() {
           </button>
         </div>
       )}
+      </>
+      )}
 
-      <ProductSheet product={open} volumeTiers={promotion?.volumeTiers} locale={locale} canOrder={canOrder} onClose={() => setOpen(null)} />
       {canOrder && (
         <CheckoutSheet
           open={cartOpen}
@@ -293,197 +301,5 @@ function DealBanner({ deal, locale }: { deal: ShopDeal; locale: Locale }) {
       )}
       {note && <p className="text-xs leading-snug text-muted-foreground">{note}</p>}
     </section>
-  )
-}
-
-function ProductImage({ product, className }: { product: ShopProduct; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  const src = product.thumbnailUrl ?? product.imageUrl
-  return (
-    <div className={`flex items-center justify-center overflow-hidden rounded-xl bg-secondary ${className ?? ''}`}>
-      {src && !failed ? (
-        // The store's own link, loaded from there (both stores ask that images aren't copied).
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-contain" />
-      ) : (
-        <FlaskConical aria-hidden className="size-8 text-muted-foreground" />
-      )}
-    </div>
-  )
-}
-
-function PriceLine({ product, locale }: { product: ShopProduct; locale: Locale }) {
-  const { t } = useTranslation()
-  if (!product.price) return null
-  return (
-    <p className="flex flex-wrap items-baseline gap-x-1.5">
-      <span className="font-display font-bold tabular-nums text-foreground">{formatPrice(product.price, locale)}</span>
-      {product.regularPrice && (
-        <span className="text-xs text-muted-foreground line-through">
-          <span className="sr-only">{t('shop.was')} </span>
-          {formatPrice(product.regularPrice, locale)}
-        </span>
-      )}
-      {product.lowPrice && (
-        <span className="basis-full text-xs font-semibold tabular-nums text-positive">{t('shop.asLowAs', { price: formatPrice(product.lowPrice, locale) })}</span>
-      )}
-      {product.altPrice && <span className="basis-full text-xs tabular-nums text-muted-foreground">{formatPrice(product.altPrice, locale)}</span>}
-    </p>
-  )
-}
-
-function StockLine({ product }: { product: ShopProduct }) {
-  const { t } = useTranslation()
-  if (!product.inStock) return <Badge variant="outline">{t('shop.outOfStock')}</Badge>
-  if (product.stock !== undefined && product.stock > 0 && product.stock <= LOW_STOCK) {
-    return <span className="text-xs font-semibold text-brand-warn">{t('shop.lowStock', { count: product.stock })}</span>
-  }
-  return null
-}
-
-function ProductCard({ product, locale, onOpen }: { product: ShopProduct; locale: Locale; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex h-full w-full flex-col gap-2 rounded-2xl border border-border bg-card p-2.5 text-left shadow-card outline-none active:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <ProductImage product={product} className={`aspect-square w-full ${product.inStock ? '' : 'opacity-60'}`} />
-      <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{product.name}</span>
-      <span className="mt-auto flex flex-col gap-1">
-        <PriceLine product={product} locale={locale} />
-        <StockLine product={product} />
-      </span>
-    </button>
-  )
-}
-
-function ProductSheet({
-  product,
-  volumeTiers,
-  locale,
-  canOrder,
-  onClose,
-}: {
-  product: ShopProduct | null
-  volumeTiers: ShopPromotion['volumeTiers']
-  locale: Locale
-  canOrder: boolean
-  onClose: () => void
-}) {
-  const { t } = useTranslation()
-  const [qty, setQty] = useState(1)
-  const description = product ? descriptionFor(product, locale) : undefined
-  const whatsapp = BRAND.contact.whatsapp
-  const orderable = canOrder && product?.orderRef !== undefined
-  const maxQty = Math.min(MAX_LINE_QTY, product?.stock && product.stock > 0 ? product.stock : MAX_LINE_QTY)
-
-  function add() {
-    if (!product?.orderRef) return
-    if (addToCart(product.orderRef, qty)) {
-      toast.success(t('checkout.added', { count: qty, product: product.name }))
-      // Closing from here doesn't go through the sheet's own close handler, so the next product would open at this quantity.
-      setQty(1)
-      onClose()
-    } else {
-      toast.error(t('checkout.cartFull'))
-    }
-  }
-
-  return (
-    <Sheet
-      open={product !== null}
-      onOpenChange={(isOpen) => {
-        if (isOpen) return
-        setQty(1)
-        onClose()
-      }}
-    >
-      <SheetContent>
-        {product && (
-          <>
-            <SheetHeader className="pr-14">
-              <SheetTitle>{product.name}</SheetTitle>
-              {product.category ? <SheetDescription>{product.category}</SheetDescription> : <SheetDescription className="sr-only">{product.name}</SheetDescription>}
-            </SheetHeader>
-            <SheetBody className="flex flex-col gap-4">
-              <ProductImage product={{ ...product, thumbnailUrl: undefined }} className="mx-auto aspect-square w-full max-w-64" />
-              <div className="flex flex-col gap-1">
-                <PriceLine product={product} locale={locale} />
-                {/* Only where the store gives an "as low as" price: its BAC water is never discounted. */}
-                {product.lowPrice && volumeTiers && (
-                  <span className="text-xs text-muted-foreground">
-                    {volumeTiers.map((tier) => t('shop.volumeTier', { count: tier.minUnits, percent: tier.percent })).join(' · ')}
-                  </span>
-                )}
-                {product.inStock ? (
-                  <span className="text-sm font-semibold text-positive">
-                    {product.stock !== undefined && product.stock <= LOW_STOCK ? t('shop.lowStock', { count: product.stock }) : t('shop.inStock')}
-                  </span>
-                ) : (
-                  <span className="text-sm font-semibold text-muted-foreground">{t('shop.outOfStock')}</span>
-                )}
-              </div>
-              {description && <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">{description}</p>}
-              {product.coaUrl && (
-                <a
-                  href={product.coaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-11 items-center gap-2 self-start text-sm font-semibold text-primary"
-                >
-                  <FileCheck2 className="size-4" />
-                  {t('shop.coa')}
-                </a>
-              )}
-              <p className="text-xs text-muted-foreground">{t('shop.researchUse')}</p>
-            </SheetBody>
-            <div className="shrink-0 px-5 pb-5 pt-2">
-              {orderable ? (
-                product.inStock ? (
-                  <div className="flex items-center gap-3">
-                    <Stepper
-                      value={qty}
-                      min={1}
-                      max={maxQty}
-                      onChange={setQty}
-                      decrementLabel={t('checkout.fewer', { product: product.name })}
-                      incrementLabel={t('checkout.more', { product: product.name })}
-                    />
-                    <Button fullWidth onClick={add}>
-                      <ShoppingCart />
-                      {t('checkout.addToCart')}
-                    </Button>
-                  </div>
-                ) : (
-                  <Button fullWidth variant="locked" disabled>
-                    {t('shop.outOfStock')}
-                  </Button>
-                )
-              ) : product.url ? (
-                <a
-                  href={product.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ fullWidth: true })}
-                >
-                  <ExternalLink />
-                  {t('shop.viewOnStore', { store: BRAND.store.name })}
-                </a>
-              ) : whatsapp ? (
-                <a
-                  href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(t('shop.whatsappText', { product: product.name }))}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ fullWidth: true })}
-                >
-                  <MessageCircle />
-                  {t('shop.askWhatsapp')}
-                </a>
-              ) : null}
-            </div>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
   )
 }

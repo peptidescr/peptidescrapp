@@ -33,7 +33,9 @@ export type ProtocolsView =
   | { kind: 'form'; protocolId?: string; template?: ProtocolPrefill; compoundId?: string }
 
 export type Page =
-  | { tab: 'home' | 'shop' | 'settings' }
+  | { tab: 'home' | 'settings' }
+  /** The Shop's list, or one product's page (by slug). */
+  | { tab: 'shop'; product?: string }
   /** Rewards, or Refer & earn (opened from Home's credit banner; it belongs to the Rewards tab). */
   | { tab: 'rewards'; view?: 'refer' }
   | { tab: 'track'; segment: 'today' | 'progress' }

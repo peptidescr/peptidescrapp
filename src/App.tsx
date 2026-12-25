@@ -218,11 +218,11 @@ function App() {
 
   /**
    * A tab-bar tap. Tapping the tab already showing returns to the top of it, or
-   * from a sub-page of the tab (Refer & earn, under Rewards) to the tab itself.
+   * from a sub-page of the tab (Refer & earn, under Rewards; a product, in the Shop) to the tab itself.
    */
   function goToTab(next: Tab) {
     if (tab === next) {
-      if (page.tab === 'rewards' && page.view) navigate(tabPage('rewards'))
+      if ((page.tab === 'rewards' && page.view) || (page.tab === 'shop' && page.product)) navigate(tabPage(next))
       else window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
@@ -555,7 +555,7 @@ function App() {
                 />
               </ToolsScreen>
             )}
-            {page.tab === 'shop' && <ShopScreen />}
+            {page.tab === 'shop' && <ShopScreen productSlug={page.product} onOpenProduct={(product) => navigate({ tab: 'shop', product })} />}
             {page.tab === 'rewards' &&
               (page.view === 'refer' ? (
                 <ReferScreen onUseCredit={() => navigate(HOME)} />

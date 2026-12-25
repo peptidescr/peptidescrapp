@@ -12,6 +12,8 @@ import {
   productsNow,
   textFor,
   type ShopProduct,
+  lotsFor,
+  relatedTo,
 } from './catalogue'
 
 const response = (products: unknown[], over: Record<string, unknown> = {}) => ({
@@ -173,5 +175,42 @@ describe('offers', () => {
   it('falls back to the other language', () => {
     expect(textFor({ en: 'Deal' }, 'es-CR')).toBe('Deal')
     expect(textFor({ en: 'Deal', es: 'Oferta' }, 'es-CR')).toBe('Oferta')
+  })
+})
+
+describe('the product page', () => {
+  const usd = (amount: number) => ({ currency: 'USD' as const, amount })
+  const tb500 = { name: 'TB500 10mg', slug: 'tb500', inStock: true, price: usd(75), lowPrice: usd(60), category: 'Tissue' }
+  const tiers = [{ minUnits: 5, percent: 15 }, { minUnits: 3, percent: 10 }, { minUnits: 10, percent: 20 }]
+
+  it("prices each of the store's quantities as its own page does", () => {
+    // UPD's page for TB500 10mg, 24 December 2026: $67.50, $63.75 and $60 a vial.
+    expect(lotsFor(tb500, tiers)).toEqual([
+      { units: 1, each: usd(75), total: usd(75) },
+      { units: 3, percent: 10, each: usd(67.5), total: usd(202.5) },
+      { units: 5, percent: 15, each: usd(63.75), total: usd(318.75) },
+      { units: 10, percent: 20, each: usd(60), total: usd(600) },
+    ])
+  })
+
+  it('offers none without discounts, or on a product the store never discounts', () => {
+    expect(lotsFor(tb500, undefined)).toEqual([])
+    expect(lotsFor({ ...tb500, lowPrice: undefined }, tiers)).toEqual([])
+    expect(lotsFor({ ...tb500, price: undefined }, tiers)).toEqual([])
+  })
+
+  it('relates other sizes first, then the category, never itself or what is out of stock', () => {
+    const a5 = { name: 'A 5 mg', slug: 'a-5', inStock: true, url: 'https://s.example/a/', category: 'X' }
+    const a10 = { ...a5, name: 'A 10 mg', slug: 'a-10' }
+    const b = { name: 'AA', slug: 'b', inStock: true, url: 'https://s.example/b/', category: 'X' }
+    const gone = { ...b, name: 'C', slug: 'c', inStock: false }
+    const other = { ...b, name: 'D', slug: 'd', category: 'Y' }
+    expect(relatedTo(a5, [other, gone, b, a5, a10]).map((p) => p.slug)).toEqual(['a-10', 'b'])
+    expect(relatedTo({ name: 'Z', slug: 'z', inStock: true }, [a5, b])).toEqual([])
+  })
+
+  it('takes specifications and storage as plain text, and drops broken rows', () => {
+    const [product] = parseShopProducts({ version: 1, brand: 'upd', products: [{ name: 'A', slug: 'a', inStock: true, storage: ' -20°C ', specs: [{ title: 'Purity', value: '99.9%' }, { title: 'No value' }, 'x'], specsEs: 'x' }] }, 'upd')!
+    expect(product).toEqual({ name: 'A', slug: 'a', inStock: true, storage: '-20°C', specs: [{ title: 'Purity', value: '99.9%' }] })
   })
 })

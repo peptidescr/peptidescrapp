@@ -37,6 +37,14 @@ describe('pushPage / popPage', () => {
     expect(pushPage([HOME, list], trackPage('protocols'))).toEqual([HOME, list])
   })
 
+  it('goes back from a product to the one before it, then to the list', () => {
+    const shop = tabPage('shop')
+    const pages = pushPage(pushPage([HOME, shop], { tab: 'shop', product: 'a' }), { tab: 'shop', product: 'b' })
+    expect(popPage(pages)).toEqual([HOME, shop, { tab: 'shop', product: 'a' }])
+    expect(popPage(popPage(pages))).toEqual([HOME, shop])
+    expect(tabOf({ tab: 'shop', product: 'a' })).toBe('shop')
+  })
+
   it('never goes back past the first page', () => {
     expect(popPage([HOME])).toEqual([HOME])
     expect(popPage([HOME, picker, form], () => true)).toEqual([HOME])

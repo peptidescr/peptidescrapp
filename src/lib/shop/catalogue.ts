@@ -42,8 +42,18 @@ export interface ShopProduct {
   descriptionEs?: string
   stock?: number
   coaUrl?: string
+  /** The store's own specifications (purity, appearance…) and how to store it, when it sends them. */
+  specs?: ShopSpec[]
+  specsEs?: ShopSpec[]
+  storage?: string
+  storageEs?: string
   /** What an order names it by; only on products the store takes orders for in the app. */
   orderRef?: string
+}
+
+export interface ShopSpec {
+  title: string
+  value: string
 }
 
 interface ShopText {
@@ -72,7 +82,11 @@ export interface ShopPromotion {
   volumeTiers?: { minUnits: number; percent: number }[]
 }
 
+/** Below this many units, the Shop says how many are left. */
+export const LOW_STOCK = 5
+
 const MAX_PRODUCTS = 1000
+const MAX_SPECS = 20
 const MAX_TEXT = 200
 const MAX_DESCRIPTION = 1500
 const MAX_PRICE = 100_000_000
@@ -89,6 +103,15 @@ function price(value: unknown): ShopPrice | undefined {
   if (currency !== 'USD' && currency !== 'CRC') return undefined
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > MAX_PRICE) return undefined
   return { currency, amount }
+}
+
+function readSpecs(value: unknown): ShopSpec[] {
+  if (!Array.isArray(value)) return []
+  return value.slice(0, MAX_SPECS).flatMap((row) => {
+    const title = isRecord(row) ? cleanText(row.title) : undefined
+    const text = isRecord(row) ? cleanText(row.value) : undefined
+    return title && text ? [{ title, value: text }] : []
+  })
 }
 
 /** Whether the server says this site takes orders in the app (guest checkout, B1). */
@@ -134,6 +157,14 @@ export function parseShopProducts(input: unknown, brand: BrandId): ShopProduct[]
     for (const key of ['description', 'descriptionEn', 'descriptionEs'] as const) {
       const text = cleanText(raw[key], MAX_DESCRIPTION)
       if (text) product[key] = text
+    }
+    for (const key of ['storage', 'storageEs'] as const) {
+      const text = cleanText(raw[key])
+      if (text) product[key] = text
+    }
+    for (const key of ['specs', 'specsEs'] as const) {
+      const specs = readSpecs(raw[key])
+      if (specs.length > 0) product[key] = specs
     }
     if (typeof raw.stock === 'number' && Number.isInteger(raw.stock) && raw.stock >= 0) product.stock = raw.stock
     products.push(product)
@@ -220,6 +251,43 @@ export function formatPrice(value: ShopPrice, locale: Locale): string {
 export function descriptionFor(product: ShopProduct, locale: Locale): string | undefined {
   const own = locale === 'es-CR' ? product.descriptionEs : product.descriptionEn
   return own ?? product.description ?? product.descriptionEn ?? product.descriptionEs
+}
+
+export interface Lot {
+  units: number
+  /** What the store takes off at this many; absent for the shelf price. */
+  percent?: number
+  each: ShopPrice
+  total: ShopPrice
+}
+
+/**
+ * How many vials to pick from: one, then each of the store's own volume discounts, with what that comes to. None
+ * when the store gives no discounts, or none on this product (it has no "as low as" price: Peptides CR's BAC water).
+ */
+export function lotsFor(product: ShopProduct, tiers: ShopPromotion['volumeTiers']): Lot[] {
+  const { price: shelf, lowPrice } = product
+  if (!shelf || !lowPrice || !tiers?.length) return []
+  const cents = (amount: number): ShopPrice => ({ currency: shelf.currency, amount: Math.round(amount * 100) / 100 })
+  return [
+    { units: 1, each: shelf, total: shelf },
+    ...tiers
+      .filter((tier) => tier.minUnits > 1)
+      .sort((a, b) => a.minUnits - b.minUnits)
+      .map(({ minUnits, percent }) => {
+        const each = shelf.amount * (1 - percent / 100)
+        return { units: minUnits, percent, each: cents(each), total: cents(each * minUnits) }
+      }),
+  ]
+}
+
+/** Others to look at: the same product's other sizes (one page on the store), then its category; in stock only. */
+export function relatedTo(product: ShopProduct, products: readonly ShopProduct[], count = 4): ShopProduct[] {
+  const isSize = (p: ShopProduct) => product.url !== undefined && p.url === product.url
+  return filterProducts(products, {})
+    .filter((p) => p.inStock && p.slug !== product.slug && (isSize(p) || (product.category !== undefined && p.category === product.category)))
+    .sort((a, b) => Number(isSize(b)) - Number(isSize(a)))
+    .slice(0, count)
 }
 
 /**

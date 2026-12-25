@@ -71,10 +71,13 @@ function mockCatalogue(brand: 'pcr' | 'upd'): CatalogueResponse {
       inStock: true,
       orderRef: p.slug,
       price: { currency: 'USD' as const, amount: usd },
+      lowPrice: { currency: 'USD' as const, amount: usd * 0.8 },
+      // The first has everything a product page can show; the rest have what the stores often send: no more than this.
+      ...(i === 0 ? { stock: 48, description: 'A made-up description for local testing.', specs: [{ title: 'Purity', value: '99.9%' }], storage: 'Made-up storage advice.', coaUrl: 'https://example.com/report.pdf' } : {}),
       ...(brand === 'pcr' ? { altPrice: { currency: 'CRC' as const, amount: usd * 505 } } : {}),
     }
   })
-  return { version: 1, brand, fetchedAt: new Date().toISOString(), products, checkout: true } as CatalogueResponse
+  return { version: 1, brand, fetchedAt: new Date().toISOString(), products, checkout: true, promotion: { volumeTiers: [{ minUnits: 3, percent: 10 }, { minUnits: 10, percent: 20 }] } } as CatalogueResponse
 }
 
 function catalogueApi(brand: BrandConfig): Plugin {

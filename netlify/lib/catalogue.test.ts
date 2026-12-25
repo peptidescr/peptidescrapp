@@ -274,3 +274,14 @@ describe('the store\'s offers', () => {
     expect(body).not.toHaveProperty('promotion')
   })
 })
+
+describe('specifications and storage (the format asked of both stores, 24 December 2026)', () => {
+  it('reads them as plain text in both languages, and leaves out what is missing or broken', () => {
+    const base = { name: 'A', slug: 'a', in_stock: true, price: 10 }
+    const full = { ...base, specs: [{ title: 'Purity', value: '<b>99.9%</b>' }, { title: 'x' }, null], specs_es: [{ title: 'Pureza', value: '99.9%' }], storage: 'Keep &amp; cool', storage_es: 'Frío' }
+    expect(fromUpdProduct(full)).toMatchObject({ specs: [{ title: 'Purity', value: '99.9%' }], specsEs: [{ title: 'Pureza', value: '99.9%' }], storage: 'Keep & cool', storageEs: 'Frío' })
+    const none = fromUpdProduct({ ...base, specs: {}, storage: 5 })!
+    expect(none).not.toHaveProperty('specs')
+    expect(none).not.toHaveProperty('storage')
+  })
+})

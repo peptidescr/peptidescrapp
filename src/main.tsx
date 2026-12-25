@@ -16,6 +16,10 @@ captureReferral()
 startCustomCompoundSync()
 startStoreCompoundSync()
 
+// App puts each page back where it was left (its scrollMemory); the browser's own attempt, on the phone's back button,
+// undid that.
+history.scrollRestoration = 'manual'
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
