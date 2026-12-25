@@ -3561,9 +3561,10 @@ Asked for by the owner, like the stores' own product pages: a product in the Sho
 returns to the list with its search and position.
 - **Quantities** are 1 and each of the store's `volumeTiers` (`lotsFor`), only on products with an "as low as" price. The
   week's deal isn't counted in; checkout's price check has the last word.
-- **Overview, specifications, storage and lab report** show only when the store sends them. Neither store sends
-  specifications or storage yet. The format read, to be confirmed by both developers: `specs` (`[{ title, value }]`),
-  `storage`, and `specs_es` / `storage_es`.
+- **Overview, specifications, storage and lab report** show only when the store sends them. UPD's `/api/products` has
+  `specs`, `storage`, `purity`, `appearance`, `molar_mass`, `formula`, `cas_number` and `sequence` (read by `readSpecs`).
+  Peptides CR's has none of them; it would send the same names plus `specs_es` / `storage_es`. A purity that isn't a
+  percentage is left out: UPD has "9" (AOD9604), "71.83 mg" (a blend) and "16004 IU" (HCG).
 - **Left out**, as the stores don't send them to the app: reviews, "ordered together", the lab video.
 - 38 of Peptides CR's 86 descriptions use dosing-type words (daily subcutaneous use, insulin syringes); for PCR to reword.
 - **Back's scroll position:** the browser's own scroll restoring undid the app's on the phone's back button, on every

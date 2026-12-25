@@ -86,7 +86,8 @@ export interface ShopPromotion {
 export const LOW_STOCK = 5
 
 const MAX_PRODUCTS = 1000
-const MAX_SPECS = 20
+const MAX_SPECS = 30
+const MAX_SPEC_VALUE = 500
 const MAX_TEXT = 200
 const MAX_DESCRIPTION = 1500
 const MAX_PRICE = 100_000_000
@@ -109,7 +110,7 @@ function readSpecs(value: unknown): ShopSpec[] {
   if (!Array.isArray(value)) return []
   return value.slice(0, MAX_SPECS).flatMap((row) => {
     const title = isRecord(row) ? cleanText(row.title) : undefined
-    const text = isRecord(row) ? cleanText(row.value) : undefined
+    const text = isRecord(row) ? cleanText(row.value, MAX_SPEC_VALUE) : undefined
     return title && text ? [{ title, value: text }] : []
   })
 }

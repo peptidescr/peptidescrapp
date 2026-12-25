@@ -275,7 +275,24 @@ describe('the store\'s offers', () => {
   })
 })
 
-describe('specifications and storage (the format asked of both stores, 24 December 2026)', () => {
+describe('specifications and storage', () => {
+  it("adds UPD's own columns to its specs, without repeating one, and leaves out a purity that isn't a percentage", () => {
+    const base = { name: 'A', slug: 'a', in_stock: true, price: 10 }
+    // UPD's Melanotan 2, 24 December 2026.
+    expect(
+      fromUpdProduct({ ...base, purity: '99.866%', appearance: 'White Lyophilized Powder', molar_mass: '1024.18 g/mol', formula: 'C50H69N15O9', cas_number: '121062-08-6', sequence: null, specs: [{ title: 'Purity (HPLC)', value: '99.54%' }, { title: 'Molecular Weight', value: '1024.18 Da' }] })!.specs,
+    ).toEqual([
+      { title: 'Purity (HPLC)', value: '99.54%' },
+      { title: 'Molecular Weight', value: '1024.18 Da' },
+      { title: 'Appearance', value: 'White Lyophilized Powder' },
+      { title: 'Formula', value: 'C50H69N15O9' },
+      { title: 'CAS number', value: '121062-08-6' },
+    ])
+    expect(fromUpdProduct({ ...base, purity: '99.92%', specs: [] })!.specs).toEqual([{ title: 'Purity', value: '99.92%' }])
+    expect(fromUpdProduct({ ...base, purity: '9', specs: [] })).not.toHaveProperty('specs')
+    expect(fromUpdProduct({ ...base, purity: '16004 IU', specs: [{ title: 'Purity (lab)', value: '16004 IU' }] })).not.toHaveProperty('specs')
+  })
+
   it('reads them as plain text in both languages, and leaves out what is missing or broken', () => {
     const base = { name: 'A', slug: 'a', in_stock: true, price: 10 }
     const full = { ...base, specs: [{ title: 'Purity', value: '<b>99.9%</b>' }, { title: 'x' }, null], specs_es: [{ title: 'Pureza', value: '99.9%' }], storage: 'Keep &amp; cool', storage_es: 'Frío' }

@@ -71,8 +71,8 @@ export interface StoreProduct {
   /** Certificate of analysis. */
   coaUrl?: string
   /**
-   * Specifications and storage for the product page, asked of both stores on 24 December 2026 as `specs`
-   * (`[{ title, value }]`) and `storage`, with `specs_es` / `storage_es` in Spanish; neither sends them yet.
+   * Specifications and storage for the product page. UPD's list has them (checked 24 December 2026: readSpecs);
+   * Peptides CR's doesn't yet, and would need `specs_es` / `storage_es` too.
    */
   specs?: StoreSpec[]
   specsEs?: StoreSpec[]
@@ -133,6 +133,8 @@ const UPD_SITE = 'https://www.usapeptidedepot.com'
 /** Sizes kept per product; PCR's longest list is 7 (November 2026). */
 const MAX_SIZES = 20
 const MAX_SPECS = 20
+/** Room for a long peptide's sequence (UPD's longest is about 200 characters). */
+const MAX_SPEC_VALUE = 500
 const MAX_PRODUCTS = 1000
 const MAX_TEXT = 200
 /** Descriptions run longer than names; past this the shop shows a cut-off and links the store's page. */
@@ -236,7 +238,7 @@ function readSharedFields(product: StoreProduct, raw: Record<string, unknown>, s
   if (descriptionEs) product.descriptionEs = descriptionEs
   const coaUrl = storeFileUrl(raw.coa_url, site)
   if (coaUrl) product.coaUrl = coaUrl
-  const specs = readSpecs(raw.specs)
+  const specs = readSpecs(raw.specs, raw)
   if (specs) product.specs = specs
   const specsEs = readSpecs(raw.specs_es)
   if (specsEs) product.specsEs = specsEs
@@ -246,13 +248,29 @@ function readSharedFields(product: StoreProduct, raw: Record<string, unknown>, s
   if (storageEs) product.storageEs = storageEs
 }
 
-function readSpecs(value: unknown): StoreSpec[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const specs = value.slice(0, MAX_SPECS).flatMap((row) => {
+/** UPD's own columns that belong with its `specs`, titled in English like them, unless `specs` already says it. */
+const SPEC_COLUMNS: { key: string; title: string; said: RegExp }[] = [
+  { key: 'purity', title: 'Purity', said: /purity/i },
+  { key: 'appearance', title: 'Appearance', said: /appearance/i },
+  { key: 'molar_mass', title: 'Molar mass', said: /molar mass|molecular weight/i },
+  { key: 'formula', title: 'Formula', said: /formula/i },
+  { key: 'cas_number', title: 'CAS number', said: /\bcas\b/i },
+  { key: 'sequence', title: 'Sequence', said: /sequence/i },
+]
+
+/** The `specs` rows (`[{ title, value }]`), then the columns above from `columns`. */
+function readSpecs(value: unknown, columns: Record<string, unknown> = {}): StoreSpec[] | undefined {
+  const rows = (Array.isArray(value) ? value.slice(0, MAX_SPECS) : []).flatMap((row) => {
     const title = isRecord(row) ? text(row.title) : undefined
-    const said = isRecord(row) ? text(row.value) : undefined
+    const said = isRecord(row) ? text(row.value, MAX_SPEC_VALUE) : undefined
     return title && said ? [{ title, value: said }] : []
   })
+  const more = SPEC_COLUMNS.flatMap(({ key, title, said }) => {
+    const column = text(columns[key], MAX_SPEC_VALUE)
+    return column && !rows.some((row) => said.test(row.title)) ? [{ title, value: column }] : []
+  })
+  // UPD has a few purities that aren't one ("9", "71.83 mg", "16004 IU"): shown only as a percentage.
+  const specs = [...rows, ...more].filter((row) => !/^(purity|pureza)/i.test(row.title) || row.value.includes('%'))
   return specs.length > 0 ? specs : undefined
 }
 
